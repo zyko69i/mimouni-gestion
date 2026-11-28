@@ -33,6 +33,7 @@ export const COLLECTIONS = [
   'absences', 'equipment', 'settings', 'timesheets', 'sites', 'vehicles',
   'documents', 'docflows', 'maintenances', 'reports', 'movements',
   'fuel', 'vehservice', 'baremes', 'trips', 'stock',
+  'clients', 'prospects', 'devis', 'factures', 'fournisseurs', 'achats',
   'caces', 'dict', 'consignation', 'dosimetrie', 'soustraitants', 'recompenses', 'evolution', 'signatures', 'couts', 'assistant',
   'rgpd', 'rgpdreq', 'shares', 'mails',
 ];
