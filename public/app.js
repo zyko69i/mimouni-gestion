@@ -2613,21 +2613,27 @@ ROUTES.rentabilite = async (v) => {
     const rate = (lines.filter((l) => l.chantierId === c.id && l.type.startsWith('Taux horaire')).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0] || {}).amount || 0;
     const hrs = progressOf(c.id).real || 0; const labor = Math.round(hrs * rate);
     const travel = trips.filter((t) => t.chantierId === c.id).reduce((a, t) => a + ((t.calc && t.calc.total) || 0), 0);
-    const manualCosts = ['Matériaux', 'Location', 'Véhicules', 'Autres dépenses'].reduce((a, t) => a + sum(c.id, t), 0);
-    const linkedPurchases = purchases.filter(x => x.chantierId === c.id && x.status !== 'Annulée').reduce((a, x) => a + (Number(x.amountHT) || 0), 0);
-    const costs = labor + travel + manualCosts + linkedPurchases;
-    const budget = sum(c.id, 'Budget prévu'), order = sum(c.id, 'Montant de commande'), billable = sum(c.id, 'Montant facturable'), billedManual = sum(c.id, 'Montant facturé');
+    const receivedOrders = purchases.filter(x => x.chantierId === c.id && x.status === 'Reçue');
+    const receivedPurchases = receivedOrders.reduce((a, x) => a + (Number(x.amountHT) || 0), 0);
+    const manualMaterials = sum(c.id, 'Matériaux');
+    // Les matériaux passent par le registre Achats dès qu'une réception est liée :
+    // cela évite de compter deux fois une même commande saisie aussi en dépense manuelle.
+    const manualCosts = ['Location', 'Véhicules', 'Autres dépenses'].reduce((a, t) => a + sum(c.id, t), 0)
+      + (receivedOrders.length ? 0 : manualMaterials);
+    const costs = labor + travel + manualCosts + receivedPurchases;
+    const budget = sum(c.id, 'Budget prévu'), billable = sum(c.id, 'Montant facturable'), billedManual = sum(c.id, 'Montant facturé');
     const linkedInvoices = invoices.filter(x => x.chantierId === c.id && !['Brouillon','Annulée'].includes(x.status));
     const billed = linkedInvoices.reduce((a, x) => a + (Number(x.amountHT) || 0), 0) || billedManual;
-    const revenue = billable || order || billed; const margin = revenue - costs;
+    const revenue = billable || billed; const margin = revenue - costs;
+    const materialsWarning = receivedOrders.length && manualMaterials > 0;
     const missing = [!budget && 'budget', !rate && 'taux horaire', !revenue && 'montant facturable'].filter(Boolean);
     const status = !budget && !revenue ? 'Données manquantes' : budget && costs > budget ? 'En dépassement' : billable > billed ? 'En attente de facturation' : budget && costs > 0.8 * budget ? 'À surveiller' : 'Rentable (estimé)';
-    return { c, hrs, rate, labor, travel, costs, budget, order, billable, billed, margin, missing, status };
+    return { c, hrs, rate, labor, travel, costs, budget, billable, billed, margin, missing, status, receivedPurchases, materialsWarning };
   });
   const cls = (s) => (s === 'En dépassement' ? 'red' : s === 'Rentable (estimé)' ? 'green' : s === 'Données manquantes' ? '' : 'orange');
   v.innerHTML = `<div class="head"><div><h1>Rentabilité des chantiers</h1><p class="muted small" style="margin:.3rem 0 0">Estimation de pilotage, jamais un résultat comptable définitif. Aucune écriture comptable, TVA ni paiement.</p></div><div class="row"><a class="btn" href="#/couts">Saisir les coûts et montants</a></div></div>
   <div class="grid g4 section">${kpi(rows.filter((r) => r.status === 'Rentable (estimé)').length, 'Rentables (estimé)', 'ok')}${kpi(rows.filter((r) => r.status === 'À surveiller').length, 'À surveiller', 'warn')}${kpi(rows.filter((r) => r.status === 'En dépassement').length, 'En dépassement', 'red')}${kpi(rows.filter((r) => r.status === 'En attente de facturation').length, 'En attente de facturation', 'warn')}</div>
-  <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Chantier</th><th>Budget</th><th>Facturable</th><th>Facturé</th><th>Heures</th><th>Main-d'œuvre</th><th>Déplacements</th><th>Achats liés</th><th>Coûts totaux</th><th>Marge estimée</th><th>Statut</th><th>Manque</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-c="${esc(r.c.id)}"><td><b>${esc(r.c.name)}</b></td><td>${r.budget ? eur(r.budget) : '–'}</td><td>${r.billable ? eur(r.billable) : '–'}</td><td>${r.billed ? eur(r.billed) : '–'}</td><td>${h(r.hrs)}</td><td>${r.rate ? eur(r.labor) : '–'}</td><td>${eur(r.travel)}</td><td>${eur(purchases.filter(x => x.chantierId === r.c.id && x.status !== 'Annulée').reduce((a,x)=>a+(Number(x.amountHT)||0),0))}</td><td>${eur(r.costs)}</td><td>${r.billable || r.order || r.billed ? eur(r.margin) : '–'}</td><td><span class="pill ${cls(r.status)}">${esc(r.status)}</span></td><td class="small">${esc(r.missing.join(', ') || '–')}</td></tr>`).join('') || '<tr><td colspan="12"><div class="empty">Aucun chantier.</div></td></tr>'}</tbody></table></div></div>`;
+  <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Chantier</th><th>Budget</th><th>Facturable</th><th>Facturé</th><th>Heures</th><th>Main-d'œuvre</th><th>Déplacements</th><th>Achats reçus</th><th>Coûts totaux</th><th>Marge estimée</th><th>Statut</th><th>Manque</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-c="${esc(r.c.id)}"><td><b>${esc(r.c.name)}</b></td><td>${r.budget ? eur(r.budget) : '–'}</td><td>${r.billable ? eur(r.billable) : '–'}</td><td>${r.billed ? eur(r.billed) : '–'}</td><td>${h(r.hrs)}</td><td>${r.rate ? eur(r.labor) : '–'}</td><td>${eur(r.travel)}</td><td>${eur(r.receivedPurchases)}</td><td>${eur(r.costs)}</td><td>${r.billable || r.order || r.billed ? eur(r.margin) : '–'}</td><td><span class="pill ${cls(r.status)}">${esc(r.status)}</span></td><td class="small">${esc(r.missing.join(', ') || '–')}</td></tr>`).join('') || '<tr><td colspan="12"><div class="empty">Aucun chantier.</div></td></tr>'}</tbody></table></div></div>`;
   $$('tr[data-c]', v).forEach((tr) => (tr.onclick = () => (location.hash = '#/chantier/' + tr.dataset.c)));
   sortableTables(v);
 };
@@ -3846,7 +3852,7 @@ Object.assign(REGS, {
     fields:r=>[
       {name:'reference',label:'N° facture',value:r?.reference,required:true},
       {name:'clientId',label:'Client enregistré',type:'select',options:[['','— Saisie libre —'],...(REGS.factures.clientRows||[]).map(x=>[x.id,x.name])],value:r?.clientId||''},
-      {name:'clientName',label:'Nom du client (si non enregistré)',value:r?.clientName,required:true},{name:'chantierId',label:'Chantier lié',type:'select',options:chOptions(),value:r?.chantierId},
+      {name:'clientName',label:'Nom du client (si non enregistré)',value:r?.clientName},{name:'chantierId',label:'Chantier lié',type:'select',options:chOptions(),value:r?.chantierId},
       {name:'quoteRef',label:'Référence du devis',value:r?.quoteRef},{name:'issueDate',label:'Date d’émission',type:'date',value:r?.issueDate||todayISO(),required:true},
       {name:'dueDate',label:'Date d’échéance',type:'date',value:r?.dueDate,required:true},
       {name:'amountHT',label:'Montant HT (€)',type:'number',step:'0.01',value:r?.amountHT,required:true},
