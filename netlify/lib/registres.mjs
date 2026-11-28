@@ -94,7 +94,7 @@ export const REG = {
     F('status', 'e', { options: ['Nouveau', 'À contacter', 'En discussion', 'Devis à préparer', 'Gagné', 'Perdu'] }), F('notes', 's', { max: 1000 }),
   ] },
   devis: { label: 'Devis', write: ['admin', 'chef'], read: ['admin', 'chef'], fields: [
-    F('reference', 's', { max: 60, req: true }), F('clientName', 's', { max: 160, req: true }), F('clientId', 's', { max: 40 }),
+    F('reference', 's', { max: 60, req: true }), F('clientName', 's', { max: 160 }), F('clientId', 's', { max: 40 }),
     F('chantierId', 's', { max: 40 }), F('issueDate', 'd', { req: true }), F('validUntil', 'd'),
     F('description', 's', { max: 2000, req: true }), F('amountHT', 'n', { req: true }), F('vatRate', 'n'), F('amountTTC', 'n'),
     F('status', 'e', { options: ['Brouillon', 'Envoyé', 'Accepté', 'Refusé', 'Expiré', 'Annulé'] }), F('notes', 's', { max: 1000 }),
@@ -111,7 +111,7 @@ export const REG = {
     F('paymentTerms', 's', { max: 100 }), F('status', 'e', { options: ['Actif', 'Suspendu', 'Archivé'] }), F('notes', 's', { max: 1000 }),
   ] },
   achats: { label: 'Commande fournisseur', write: ['admin', 'chef'], read: ['admin', 'chef'], fields: [
-    F('reference', 's', { max: 60, req: true }), F('supplierName', 's', { max: 160, req: true }), F('supplierId', 's', { max: 40 }),
+    F('reference', 's', { max: 60, req: true }), F('supplierName', 's', { max: 160 }), F('supplierId', 's', { max: 40 }),
     F('chantierId', 's', { max: 40 }), F('orderDate', 'd', { req: true }), F('expectedDate', 'd'),
     F('itemSummary', 's', { max: 2000, req: true }), F('amountHT', 'n', { req: true }),
     F('status', 'e', { options: ['À valider', 'Commandée', 'Partiellement reçue', 'Reçue', 'Annulée'] }), F('receivedOn', 'd'), F('invoiceRef', 's', { max: 60 }), F('notes', 's', { max: 1000 }),
@@ -196,9 +196,11 @@ export async function handleRegistre({ user, m, r1, r2: id, body, log }) {
       rec.clientName = client.name;
     }
     if (rec.chantierId && !(await db.get('chantiers', rec.chantierId))) return json(400, { error: 'Le chantier associé est introuvable.' });
+    if (!rec.clientName) return json(400, { error: 'Sélectionnez un client enregistré ou renseignez son nom.' });
     if (coll === 'factures' && rec.quoteRef) {
       const quote = (await db.list('devis')).find(x => x.reference === rec.quoteRef);
-      if (quote && ((rec.clientId && quote.clientId && rec.clientId !== quote.clientId) || (rec.chantierId && quote.chantierId && rec.chantierId !== quote.chantierId))) {
+      if (!quote) return json(400, { error: 'Le devis indiqué est introuvable. Vérifiez sa référence.' });
+      if ((rec.clientId && quote.clientId && rec.clientId !== quote.clientId) || (rec.chantierId && quote.chantierId && rec.chantierId !== quote.chantierId)) {
         return json(400, { error: 'Le devis et la facture doivent concerner le même client et le même chantier.' });
       }
     }
@@ -219,6 +221,7 @@ export async function handleRegistre({ user, m, r1, r2: id, body, log }) {
       if (!supplier) return json(400, { error: 'Le fournisseur sélectionné est introuvable. Actualisez la liste.' });
       rec.supplierName = supplier.name;
     }
+    if (!rec.supplierName) return json(400, { error: 'Sélectionnez un fournisseur enregistré ou renseignez son nom.' });
     if (rec.chantierId && !(await db.get('chantiers', rec.chantierId))) return json(400, { error: 'Le chantier associé est introuvable.' });
     if (rec.status === 'Reçue' && !rec.receivedOn) return json(400, { error: 'Une commande reçue doit comporter une date de réception.' });
   }
