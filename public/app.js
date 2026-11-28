@@ -591,6 +591,11 @@ function navGroups() {
       ...(r !== 'technicien' ? [['#/carburant', 'truck', 'Carburant'], ['#/entretien', 'gear', 'Entretien véhicules'], ['#/deplacements', 'send', 'Déplacements & frais'], ['#/stocks', 'box', 'Stocks'], ...(r === 'admin' ? [['#/baremes', 'list', 'Barèmes']] : [])] : []),
       ['#/scanner', 'scan', 'Scanner'],
     ] },
+    ...(r !== 'technicien' ? [{ label: 'Commercial & achats', items: [
+      ['#/clients', 'users', 'Clients'], ['#/prospects', 'chart', 'Prospects'], ['#/devis', 'doc', 'Devis'],
+      ...(r === 'admin' ? [['#/factures', 'list', 'Factures']] : []),
+      ['#/fournisseurs', 'box', 'Fournisseurs'], ['#/achats', 'box', 'Commandes d’achat'],
+    ] }] : []),
     { label: 'Documentation', items: [
       ['#/documents', 'doc', 'Bibliothèque'],
       ['#/courriers', 'send', 'Courriers'],
@@ -3776,3 +3781,105 @@ async function preuvePDF(bundle) {
     doc.save(`attestation-tracabilite-${todayISO()}.pdf`);
   } catch (e) { toast('PDF non généré : ' + e.message); }
 }
+
+
+/* Modules commerciaux et achats — écrans utilisant le registre sécurisé commun. */
+Object.assign(REGS, {
+  clients: {
+    api: 'clients', title: 'Clients', sub: 'Répertoire client centralisé et coordonnées de facturation.', neu: 'Nouveau client',
+    canWrite: () => isAdmin() || isChef(),
+    cols: [['Client', r => '<b>' + esc(r.name) + '</b>'], ['Type', r => esc(r.type || '–')], ['Contact', r => esc(r.contact || '–')], ['Téléphone', r => esc(r.phone || '–')], ['E-mail', r => esc(r.email || '–')], ['Statut', r => esc(r.status || '–')]],
+    fields: r => [
+      {name:'name',label:'Raison sociale / nom',value:r?.name,required:true},
+      {name:'type',label:'Type',type:'select',options:['Entreprise','Collectivité','Particulier','Autre'],value:r?.type || 'Entreprise'},
+      {name:'siret',label:'SIRET',value:r?.siret},{name:'vat',label:'N° TVA',value:r?.vat},
+      {name:'contact',label:'Contact principal',value:r?.contact},{name:'email',label:'E-mail',value:r?.email},
+      {name:'phone',label:'Téléphone',value:r?.phone},{name:'address',label:'Adresse de facturation',value:r?.address},
+      {name:'paymentTerms',label:'Conditions de règlement',value:r?.paymentTerms},
+      {name:'status',label:'Statut',type:'select',options:['Actif','Prospect','En pause','Archivé'],value:r?.status || 'Actif'},
+      {name:'notes',label:'Notes',type:'textarea',value:r?.notes}
+    ],
+    kpis: rows => [[rows.length,'Clients'],[rows.filter(x=>x.status==='Actif').length,'Actifs'],[rows.filter(x=>x.status==='Prospect').length,'Prospects']]
+  },
+  prospects: {
+    api:'prospects',title:'Prospects et opportunités',sub:'Suivi des contacts, potentiel commercial et prochaine action.',neu:'Nouvelle opportunité',
+    canWrite:()=>isAdmin()||isChef(),
+    cols:[['Prospect',r=>'<b>'+esc(r.name)+'</b>'],['Contact',r=>esc(r.contact||'–')],['Source',r=>esc(r.source||'–')],['Potentiel',r=>eur(r.estimatedAmount)],['Prochaine action',r=>dateCell(r.nextActionDate)],['Statut',r=>esc(r.status||'Nouveau')]],
+    fields:r=>[
+      {name:'name',label:'Entreprise / prospect',value:r?.name,required:true},{name:'contact',label:'Contact',value:r?.contact},
+      {name:'email',label:'E-mail',value:r?.email},{name:'phone',label:'Téléphone',value:r?.phone},{name:'source',label:'Origine du contact',value:r?.source},
+      {name:'estimatedAmount',label:'Montant potentiel HT (€)',type:'number',step:'0.01',value:r?.estimatedAmount},
+      {name:'nextActionDate',label:'Prochaine action le',type:'date',value:r?.nextActionDate},
+      {name:'status',label:'Étape commerciale',type:'select',options:['Nouveau','À contacter','En discussion','Devis à préparer','Gagné','Perdu'],value:r?.status||'Nouveau'},
+      {name:'notes',label:'Historique / notes',type:'textarea',value:r?.notes}
+    ],
+    kpis:rows=>[[rows.length,'Opportunités'],[rows.filter(x=>!['Gagné','Perdu'].includes(x.status)).length,'En cours'],[eur(rows.filter(x=>!['Gagné','Perdu'].includes(x.status)).reduce((a,x)=>a+(x.estimatedAmount||0),0)),'Potentiel en cours']]
+  },
+  devis: {
+    api:'devis',title:'Devis',sub:'Préparation et suivi des propositions commerciales. Les montants restent des données de gestion, pas une facturation certifiée.',neu:'Nouveau devis',
+    canWrite:()=>isAdmin()||isChef(),
+    cols:[['Référence',r=>'<b>'+esc(r.reference)+'</b>'],['Client',r=>esc(r.clientName)],['Date',r=>fmtD(r.issueDate)],['Validité',r=>dateCell(r.validUntil)],['HT',r=>eur(r.amountHT)],['TTC',r=>eur(r.amountTTC)],['Statut',r=>esc(r.status||'Brouillon')]],
+    fields:r=>[
+      {name:'reference',label:'Référence du devis',value:r?.reference,required:true},{name:'clientName',label:'Client',value:r?.clientName,required:true},
+      {name:'clientId',label:'Identifiant client (facultatif)',value:r?.clientId},{name:'chantierId',label:'Chantier lié',type:'select',options:chOptions(),value:r?.chantierId},
+      {name:'issueDate',label:'Date du devis',type:'date',value:r?.issueDate||todayISO(),required:true},{name:'validUntil',label:'Valable jusqu’au',type:'date',value:r?.validUntil},
+      {name:'description',label:'Objet / prestations',type:'textarea',value:r?.description,required:true},
+      {name:'amountHT',label:'Montant HT (€)',type:'number',step:'0.01',value:r?.amountHT,required:true},
+      {name:'vatRate',label:'TVA (%)',type:'number',step:'0.1',value:r?.vatRate??20},
+      {name:'amountTTC',label:'Montant TTC (€)',type:'number',step:'0.01',value:r?.amountTTC},
+      {name:'status',label:'Statut',type:'select',options:['Brouillon','Envoyé','Accepté','Refusé','Expiré','Annulé'],value:r?.status||'Brouillon'},
+      {name:'notes',label:'Notes',type:'textarea',value:r?.notes}
+    ],
+    kpis:rows=>[[rows.length,'Devis'],[rows.filter(x=>x.status==='Accepté').length,'Acceptés'],[eur(rows.filter(x=>x.status==='Accepté').reduce((a,x)=>a+(x.amountHT||0),0)),'HT accepté']]
+  },
+  factures: {
+    api:'factures',title:'Factures clients et règlements',sub:'Suivi administratif des échéances et paiements. Ne remplace pas un logiciel de facturation conforme.',neu:'Nouvelle facture',
+    canWrite:()=>isAdmin(),
+    cols:[['Référence',r=>'<b>'+esc(r.reference)+'</b>'],['Client',r=>esc(r.clientName)],['Émise le',r=>fmtD(r.issueDate)],['Échéance',r=>dateCell(r.dueDate)],['TTC',r=>eur(r.amountTTC)],['Réglé',r=>eur(r.paidAmount)],['Statut',r=>esc(r.status||'Brouillon')]],
+    fields:r=>[
+      {name:'reference',label:'N° facture',value:r?.reference,required:true},{name:'clientName',label:'Client',value:r?.clientName,required:true},
+      {name:'clientId',label:'Identifiant client',value:r?.clientId},{name:'chantierId',label:'Chantier lié',type:'select',options:chOptions(),value:r?.chantierId},
+      {name:'quoteRef',label:'Référence du devis',value:r?.quoteRef},{name:'issueDate',label:'Date d’émission',type:'date',value:r?.issueDate||todayISO(),required:true},
+      {name:'dueDate',label:'Date d’échéance',type:'date',value:r?.dueDate,required:true},
+      {name:'amountHT',label:'Montant HT (€)',type:'number',step:'0.01',value:r?.amountHT,required:true},
+      {name:'vatRate',label:'TVA (%)',type:'number',step:'0.1',value:r?.vatRate??20},
+      {name:'amountTTC',label:'Montant TTC (€)',type:'number',step:'0.01',value:r?.amountTTC},
+      {name:'paidAmount',label:'Montant déjà réglé (€)',type:'number',step:'0.01',value:r?.paidAmount??0},
+      {name:'paidOn',label:'Date du dernier règlement',type:'date',value:r?.paidOn},
+      {name:'status',label:'Statut',type:'select',options:['Brouillon','Émise','Partiellement réglée','Payée','En retard','Annulée'],value:r?.status||'Brouillon'},
+      {name:'notes',label:'Notes',type:'textarea',value:r?.notes}
+    ],
+    kpis:rows=>[[rows.length,'Factures'],[eur(rows.reduce((a,x)=>a+(x.amountTTC||0),0)),'Total TTC'],[eur(rows.reduce((a,x)=>a+Math.max(0,(x.amountTTC||0)-(x.paidAmount||0)),0)),'Reste à encaisser']]
+  },
+  fournisseurs: {
+    api:'fournisseurs',title:'Fournisseurs',sub:'Répertoire des fournisseurs, contacts et conditions.',neu:'Nouveau fournisseur',
+    canWrite:()=>isAdmin()||isChef(),
+    cols:[['Fournisseur',r=>'<b>'+esc(r.name)+'</b>'],['SIRET',r=>esc(r.siret||'–')],['Contact',r=>esc(r.contact||'–')],['E-mail',r=>esc(r.email||'–')],['Téléphone',r=>esc(r.phone||'–')],['Statut',r=>esc(r.status||'Actif')]],
+    fields:r=>[
+      {name:'name',label:'Raison sociale',value:r?.name,required:true},{name:'siret',label:'SIRET',value:r?.siret},
+      {name:'contact',label:'Contact',value:r?.contact},{name:'email',label:'E-mail',value:r?.email},{name:'phone',label:'Téléphone',value:r?.phone},
+      {name:'address',label:'Adresse',value:r?.address},{name:'paymentTerms',label:'Conditions de règlement',value:r?.paymentTerms},
+      {name:'status',label:'Statut',type:'select',options:['Actif','Suspendu','Archivé'],value:r?.status||'Actif'},
+      {name:'notes',label:'Notes',type:'textarea',value:r?.notes}
+    ],
+    kpis:rows=>[[rows.length,'Fournisseurs'],[rows.filter(x=>x.status==='Actif').length,'Actifs'],[rows.filter(x=>x.status==='Suspendu').length,'Suspendus']]
+  },
+  achats: {
+    api:'achats',title:'Commandes fournisseurs',sub:'Suivi des commandes, réceptions et rattachement aux chantiers.',neu:'Nouvelle commande',
+    canWrite:()=>isAdmin()||isChef(),
+    cols:[['Référence',r=>'<b>'+esc(r.reference)+'</b>'],['Fournisseur',r=>esc(r.supplierName)],['Chantier',r=>esc((chantierById(r.chantierId)||{}).name||'–')],['Date',r=>fmtD(r.orderDate)],['Livraison prévue',r=>dateCell(r.expectedDate)],['HT',r=>eur(r.amountHT)],['Statut',r=>esc(r.status||'À valider')]],
+    fields:r=>[
+      {name:'reference',label:'Référence commande',value:r?.reference,required:true},{name:'supplierName',label:'Fournisseur',value:r?.supplierName,required:true},
+      {name:'supplierId',label:'Identifiant fournisseur',value:r?.supplierId},{name:'chantierId',label:'Chantier lié',type:'select',options:chOptions(),value:r?.chantierId},
+      {name:'orderDate',label:'Date de commande',type:'date',value:r?.orderDate||todayISO(),required:true},
+      {name:'expectedDate',label:'Livraison prévue',type:'date',value:r?.expectedDate},
+      {name:'itemSummary',label:'Articles / prestations commandés',type:'textarea',value:r?.itemSummary,required:true},
+      {name:'amountHT',label:'Montant HT (€)',type:'number',step:'0.01',value:r?.amountHT,required:true},
+      {name:'status',label:'Statut',type:'select',options:['À valider','Commandée','Partiellement reçue','Reçue','Annulée'],value:r?.status||'À valider'},
+      {name:'receivedOn',label:'Date de réception',type:'date',value:r?.receivedOn},{name:'invoiceRef',label:'Référence facture fournisseur',value:r?.invoiceRef},
+      {name:'notes',label:'Notes',type:'textarea',value:r?.notes}
+    ],
+    kpis:rows=>[[rows.length,'Commandes'],[eur(rows.reduce((a,x)=>a+(x.amountHT||0),0)),'Achats HT'],[rows.filter(x=>['Commandée','Partiellement reçue'].includes(x.status)).length,'En attente de réception']]
+  }
+});
+['clients','prospects','devis','factures','fournisseurs','achats'].forEach(k => { ROUTES[k] = regView(k); });
