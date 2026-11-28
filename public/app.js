@@ -3827,7 +3827,7 @@ Object.assign(REGS, {
     cols:[['Référence',r=>'<b>'+esc(r.reference)+'</b>'],['Client',r=>esc(r.clientName)],['Date',r=>fmtD(r.issueDate)],['Validité',r=>dateCell(r.validUntil)],['HT',r=>eur(r.amountHT)],['TTC',r=>eur(r.amountTTC)],['Statut',r=>esc(r.status||'Brouillon')]],
     fields:r=>[
       {name:'reference',label:'Référence du devis',value:r?.reference,required:true},{name:'clientId',label:'Client enregistré',type:'select',options:[['','— Saisie libre —'],...(REGS.devis.clientRows||[]).map(x=>[x.id,x.name])],value:r?.clientId||''},
-      {name:'clientName',label:'Nom du client (si non enregistré)',value:r?.clientName,required:true},
+      {name:'clientName',label:'Nom du client (si non enregistré)',value:r?.clientName},
       {name:'chantierId',label:'Chantier lié',type:'select',options:chOptions(),value:r?.chantierId},
       {name:'issueDate',label:'Date du devis',type:'date',value:r?.issueDate||todayISO(),required:true},{name:'validUntil',label:'Valable jusqu’au',type:'date',value:r?.validUntil},
       {name:'description',label:'Objet / prestations',type:'textarea',value:r?.description,required:true},
@@ -3879,7 +3879,7 @@ Object.assign(REGS, {
     fields:r=>[
       {name:'reference',label:'Référence commande',value:r?.reference,required:true},
       {name:'supplierId',label:'Fournisseur enregistré',type:'select',options:[['','— Saisie libre —'],...(REGS.achats.supplierRows||[]).map(x=>[x.id,x.name])],value:r?.supplierId||''},
-      {name:'supplierName',label:'Nom du fournisseur (si non enregistré)',value:r?.supplierName,required:true},{name:'chantierId',label:'Chantier lié',type:'select',options:chOptions(),value:r?.chantierId},
+      {name:'supplierName',label:'Nom du fournisseur (si non enregistré)',value:r?.supplierName},{name:'chantierId',label:'Chantier lié',type:'select',options:chOptions(),value:r?.chantierId},
       {name:'orderDate',label:'Date de commande',type:'date',value:r?.orderDate||todayISO(),required:true},
       {name:'expectedDate',label:'Livraison prévue',type:'date',value:r?.expectedDate},
       {name:'itemSummary',label:'Articles / prestations commandés',type:'textarea',value:r?.itemSummary,required:true},
