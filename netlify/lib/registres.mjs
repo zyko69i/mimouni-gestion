@@ -190,6 +190,18 @@ export async function handleRegistre({ user, m, r1, r2: id, body, log }) {
   const miss = missing(spec, rec); if (miss) return json(400, { error: miss });
 
   if (coll === 'devis' || coll === 'factures') {
+    if (rec.clientId) {
+      const client = await db.get('clients', rec.clientId);
+      if (!client) return json(400, { error: 'Le client sélectionné est introuvable. Actualisez la liste des clients.' });
+      rec.clientName = client.name;
+    }
+    if (rec.chantierId && !(await db.get('chantiers', rec.chantierId))) return json(400, { error: 'Le chantier associé est introuvable.' });
+    if (coll === 'factures' && rec.quoteRef) {
+      const quote = (await db.list('devis')).find(x => x.reference === rec.quoteRef);
+      if (quote && ((rec.clientId && quote.clientId && rec.clientId !== quote.clientId) || (rec.chantierId && quote.chantierId && rec.chantierId !== quote.chantierId))) {
+        return json(400, { error: 'Le devis et la facture doivent concerner le même client et le même chantier.' });
+      }
+    }
     const rate = Math.max(0, Math.min(100, Number(rec.vatRate) || 0));
     rec.vatRate = rate;
     rec.amountTTC = r2((Number(rec.amountHT) || 0) * (1 + rate / 100));
@@ -201,7 +213,15 @@ export async function handleRegistre({ user, m, r1, r2: id, body, log }) {
       }
     }
   }
-  if (coll === 'achats' && rec.status === 'Reçue' && !rec.receivedOn) return json(400, { error: 'Une commande reçue doit comporter une date de réception.' });
+  if (coll === 'achats') {
+    if (rec.supplierId) {
+      const supplier = await db.get('fournisseurs', rec.supplierId);
+      if (!supplier) return json(400, { error: 'Le fournisseur sélectionné est introuvable. Actualisez la liste.' });
+      rec.supplierName = supplier.name;
+    }
+    if (rec.chantierId && !(await db.get('chantiers', rec.chantierId))) return json(400, { error: 'Le chantier associé est introuvable.' });
+    if (rec.status === 'Reçue' && !rec.receivedOn) return json(400, { error: 'Une commande reçue doit comporter une date de réception.' });
+  }
   if (coll === 'fuel') fuelAnalyse(rec, await db.list('fuel'));
   if (coll === 'vehservice') {
     if (rec.type === 'Contrôle technique' && rec.result === 'Contre-visite à effectuer' && !rec.reVisitBefore) return json(400, { error: 'Contre-visite : la date limite est obligatoire.' });
