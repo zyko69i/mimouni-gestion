@@ -82,6 +82,40 @@ export const REG = {
     F('name', 's', { max: 120, req: true }), F('ref', 's', { max: 60 }), F('siteId', 's', { max: 40 }), F('unit', 's', { max: 20 }),
     F('qty', 'n'), F('minQty', 'n'), F('location', 's', { max: 100 }), F('supplier', 's', { max: 100 }),
   ] },
+  clients: { label: 'Client', write: ['admin', 'chef'], read: ['admin', 'chef'], fields: [
+    F('name', 's', { max: 160, req: true }), F('type', 'e', { options: ['Entreprise', 'Collectivité', 'Particulier', 'Autre'] }),
+    F('siret', 's', { max: 14 }), F('vat', 's', { max: 30 }), F('contact', 's', { max: 120 }),
+    F('email', 's', { max: 160 }), F('phone', 's', { max: 40 }), F('address', 's', { max: 300 }),
+    F('paymentTerms', 's', { max: 100 }), F('status', 'e', { options: ['Actif', 'Prospect', 'En pause', 'Archivé'] }), F('notes', 's', { max: 1000 }),
+  ] },
+  prospects: { label: 'Prospect commercial', write: ['admin', 'chef'], read: ['admin', 'chef'], fields: [
+    F('name', 's', { max: 160, req: true }), F('contact', 's', { max: 120 }), F('email', 's', { max: 160 }), F('phone', 's', { max: 40 }),
+    F('source', 's', { max: 100 }), F('estimatedAmount', 'n'), F('nextActionDate', 'd'),
+    F('status', 'e', { options: ['Nouveau', 'À contacter', 'En discussion', 'Devis à préparer', 'Gagné', 'Perdu'] }), F('notes', 's', { max: 1000 }),
+  ] },
+  devis: { label: 'Devis', write: ['admin', 'chef'], read: ['admin', 'chef'], fields: [
+    F('reference', 's', { max: 60, req: true }), F('clientName', 's', { max: 160, req: true }), F('clientId', 's', { max: 40 }),
+    F('chantierId', 's', { max: 40 }), F('issueDate', 'd', { req: true }), F('validUntil', 'd'),
+    F('description', 's', { max: 2000, req: true }), F('amountHT', 'n', { req: true }), F('vatRate', 'n'), F('amountTTC', 'n'),
+    F('status', 'e', { options: ['Brouillon', 'Envoyé', 'Accepté', 'Refusé', 'Expiré', 'Annulé'] }), F('notes', 's', { max: 1000 }),
+  ] },
+  factures: { label: 'Facture client', write: ['admin'], read: ['admin', 'chef'], fields: [
+    F('reference', 's', { max: 60, req: true }), F('clientName', 's', { max: 160, req: true }), F('clientId', 's', { max: 40 }),
+    F('chantierId', 's', { max: 40 }), F('quoteRef', 's', { max: 60 }), F('issueDate', 'd', { req: true }), F('dueDate', 'd', { req: true }),
+    F('amountHT', 'n', { req: true }), F('vatRate', 'n'), F('amountTTC', 'n'), F('paidAmount', 'n'),
+    F('status', 'e', { options: ['Brouillon', 'Émise', 'Partiellement réglée', 'Payée', 'En retard', 'Annulée'] }), F('paidOn', 'd'), F('notes', 's', { max: 1000 }),
+  ] },
+  fournisseurs: { label: 'Fournisseur', write: ['admin', 'chef'], read: ['admin', 'chef'], fields: [
+    F('name', 's', { max: 160, req: true }), F('siret', 's', { max: 14 }), F('contact', 's', { max: 120 }),
+    F('email', 's', { max: 160 }), F('phone', 's', { max: 40 }), F('address', 's', { max: 300 }),
+    F('paymentTerms', 's', { max: 100 }), F('status', 'e', { options: ['Actif', 'Suspendu', 'Archivé'] }), F('notes', 's', { max: 1000 }),
+  ] },
+  achats: { label: 'Commande fournisseur', write: ['admin', 'chef'], read: ['admin', 'chef'], fields: [
+    F('reference', 's', { max: 60, req: true }), F('supplierName', 's', { max: 160, req: true }), F('supplierId', 's', { max: 40 }),
+    F('chantierId', 's', { max: 40 }), F('orderDate', 'd', { req: true }), F('expectedDate', 'd'),
+    F('itemSummary', 's', { max: 2000, req: true }), F('amountHT', 'n', { req: true }),
+    F('status', 'e', { options: ['À valider', 'Commandée', 'Partiellement reçue', 'Reçue', 'Annulée'] }), F('receivedOn', 'd'), F('invoiceRef', 's', { max: 60 }), F('notes', 's', { max: 1000 }),
+  ] },
 };
 
 function clean(spec, body, prev = {}) {
