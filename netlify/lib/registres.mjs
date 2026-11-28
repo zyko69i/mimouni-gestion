@@ -189,6 +189,19 @@ export async function handleRegistre({ user, m, r1, r2: id, body, log }) {
   else return json(405, { error: 'Méthode non supportée.' });
   const miss = missing(spec, rec); if (miss) return json(400, { error: miss });
 
+  if (coll === 'devis' || coll === 'factures') {
+    const rate = Math.max(0, Math.min(100, Number(rec.vatRate) || 0));
+    rec.vatRate = rate;
+    rec.amountTTC = r2((Number(rec.amountHT) || 0) * (1 + rate / 100));
+    if (coll === 'factures') {
+      rec.paidAmount = Number(rec.paidAmount) || 0;
+      if (rec.paidAmount < 0 || rec.paidAmount > rec.amountTTC) return json(400, { error: 'Le montant réglé doit être compris entre 0 et le total TTC.' });
+      if (rec.status !== 'Brouillon' && rec.status !== 'Annulée') {
+        rec.status = rec.paidAmount >= rec.amountTTC && rec.amountTTC > 0 ? 'Payée' : rec.paidAmount > 0 ? 'Partiellement réglée' : (rec.dueDate < today() ? 'En retard' : 'Émise');
+      }
+    }
+  }
+  if (coll === 'achats' && rec.status === 'Reçue' && !rec.receivedOn) return json(400, { error: 'Une commande reçue doit comporter une date de réception.' });
   if (coll === 'fuel') fuelAnalyse(rec, await db.list('fuel'));
   if (coll === 'vehservice') {
     if (rec.type === 'Contrôle technique' && rec.result === 'Contre-visite à effectuer' && !rec.reVisitBefore) return json(400, { error: 'Contre-visite : la date limite est obligatoire.' });
