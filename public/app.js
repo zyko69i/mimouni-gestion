@@ -2028,46 +2028,135 @@ function decodeCanvas(canvas) {
   return r ? r.data : null;
 }
 ROUTES.scanner = async (v) => {
-  v.innerHTML = `<div class="head"><h1>Scanner</h1></div>
-  <div class="scanbox" id="scanbox"><video id="cam" playsinline muted></video><div class="frame"></div><div class="msg" id="scan-msg">Visez l'étiquette QR de l'équipement</div></div>
+  stopCamera();
+  v.innerHTML = \`<div class="head"><h1>Scanner</h1></div>
+  <div class="scanbox" id="scanbox"><video id="cam" autoplay playsinline muted></video><div class="frame"></div><div class="msg" id="scan-msg">Visez l'étiquette QR de l'équipement</div></div>
   <div style="max-width:520px;margin:1rem auto">
-    <button class="btn primary bigbtn" id="start-cam">${ICON.scan} Ouvrir la caméra</button>
+    <button class="btn primary bigbtn" id="start-cam">\${ICON.scan} Ouvrir la caméra</button>
     <label class="btn bigbtn" style="margin-top:.6rem">Lire le QR code depuis une photo<input type="file" id="qr-file" accept="image/*" capture="environment" hidden></label>
     <form id="manual" class="row" style="margin-top:.8rem"><input class="inp" name="code" placeholder="Ou saisir le code (ex. EQ-AB12CD)" style="flex:1;margin:0" autocapitalize="characters"><button class="btn dark">Ouvrir</button></form>
-    <p class="muted small">La fiche s'ouvre selon vos droits. Sans réseau, la copie locale de l'appareil est utilisée.</p>
-  </div>`;
+    <p class="muted small">La caméra nécessite l'autorisation du navigateur. Vous pouvez aussi lire une photo ou saisir le code.</p>
+  </div>\`;
   const video = $('#cam', v);
+  const startButton = $('#start-cam', v);
+  const message = $('#scan-msg', v);
   const startCam = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      message.textContent = 'Caméra non disponible dans ce navigateur. Ouvrez le site dans Safari ou Chrome, ou utilisez la lecture par photo.';
+      return;
+    }
+    startButton.disabled = true;
+    message.textContent = 'Demande d’accès à la caméra…';
     try {
-      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-      video.srcObject = camStream; await video.play();
-      $('#start-cam', v).classList.add('hidden');
-      const detector = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        });
+      } catch (firstError) {
+        // Certains téléphones ne prennent pas en charge les contraintes avancées.
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+      }
+      camStream = stream;
+      video.setAttribute('autoplay', '');
+      video.setAttribute('playsinline', '');
+      video.muted = true;
+      video.srcObject = stream;
+      await new Promise((resolve, reject) => {
+        if (video.readyState >= 1) return resolve();
+        video.onloadedmetadata = resolve;
+        video.onerror = () => reject(new Error('Flux vidéo illisible'));
+      });
+      await video.play();
+      startButton.classList.add('hidden');
+      message.textContent = 'Caméra active — placez le QR code dans le cadre.';
+      let detector = null;
+      if ('BarcodeDetector' in window) {
+        try { detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch { detector = null; }
+      }
       const canvas = document.createElement('canvas');
-      const loop = async () => {
-        if (!camStream) return;
-        if (video.readyState >= 2) {
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      let busy = false;
+      let lastScan = 0;
+      const loop = async (now) => {
+        if (!camStream || !video.isConnected) return;
+        if (!busy && video.readyState >= 2 && now - lastScan > 100) {
+          busy = true;
+          lastScan = now;
           try {
-            if (detector) { const codes = await detector.detect(video); if (codes.length && handleCode(codes[0].rawValue)) return; }
-            else { canvas.width = video.videoWidth / 2; canvas.height = video.videoHeight / 2; canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); const c = decodeCanvas(canvas); if (c && handleCode(c)) return; }
-          } catch { /* image suivante */ }
+            let code = null;
+            if (detector) {
+              try {
+                const codes = await detector.detect(video);
+                if (codes.length) code = codes[0].rawValue;
+              } catch {
+                // Si le détecteur natif échoue, on bascule sur jsQR.
+                detector = null;
+              }
+            }
+            if (!code && window.jsQR && video.videoWidth && video.videoHeight) {
+              const scale = Math.min(1, 960 / video.videoWidth);
+              canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+              canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              code = decodeCanvas(canvas);
+            }
+            if (code && handleCode(code)) return;
+          } catch (err) {
+            console.warn('Lecture QR :', err);
+          } finally {
+            busy = false;
+          }
         }
-        scanTimer = requestAnimationFrame(loop);
+        if (camStream) scanTimer = requestAnimationFrame(loop);
       };
-      loop();
-    } catch (err) { $('#scan-msg', v).textContent = 'Caméra indisponible : autorisez l\'accès ou utilisez la photo / le code.'; }
+      if (!window.jsQR && !detector) {
+        message.textContent = 'Lecteur QR non chargé. Rechargez la page puis réessayez.';
+      }
+      scanTimer = requestAnimationFrame(loop);
+    } catch (err) {
+      stopCamera();
+      startButton.disabled = false;
+      const reason = ({
+        NotAllowedError: 'Accès caméra refusé. Autorisez la caméra dans les réglages du navigateur.',
+        NotFoundError: 'Aucune caméra détectée sur cet appareil.',
+        NotReadableError: 'La caméra est déjà utilisée par une autre application.',
+        SecurityError: 'La caméra exige une connexion HTTPS et un navigateur autorisé.'
+      })[err?.name] || 'Impossible d’ouvrir la caméra. Vérifiez son autorisation ou utilisez une photo.';
+      message.textContent = reason;
+      console.error('Démarrage caméra impossible :', err);
+    }
   };
-  $('#start-cam', v).onclick = startCam;
-  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && navigator.permissions) {
-    navigator.permissions.query({ name: 'camera' }).then((p) => { if (p.state === 'granted') startCam(); }).catch(() => {});
-  }
+  startButton.onclick = startCam;
   $('#qr-file', v).onchange = async (ev) => {
-    const f = ev.target.files[0]; if (!f) return;
-    const url = URL.createObjectURL(f); const img = new Image();
-    img.onload = () => { const c = document.createElement('canvas'); const s = Math.min(1, 1200 / Math.max(img.width, img.height)); c.width = img.width * s; c.height = img.height * s; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); const code = decodeCanvas(c); if (!code || !handleCode(code)) { if (!code) toast('Aucun QR code lisible sur la photo.'); } };
+    const f = ev.target.files?.[0];
+    if (!f) return;
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        const s = Math.min(1, 1600 / Math.max(img.width, img.height));
+        c.width = Math.max(1, Math.round(img.width * s));
+        c.height = Math.max(1, Math.round(img.height * s));
+        c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height);
+        const code = decodeCanvas(c);
+        if (!code) message.textContent = 'Aucun QR code lisible sur cette photo.';
+        else handleCode(code);
+      } finally {
+        URL.revokeObjectURL(url);
+        ev.target.value = '';
+      }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); message.textContent = 'Impossible de lire cette image.'; };
     img.src = url;
   };
-  $('#manual', v).onsubmit = (ev) => { ev.preventDefault(); const c = ev.target.code.value.trim().toUpperCase(); if (c) handleCode(c.startsWith('EQ-') ? c : 'EQ-' + c); };
+  $('#manual', v).onsubmit = (ev) => {
+    ev.preventDefault();
+    const c = ev.target.code.value.trim().toUpperCase();
+    if (c) handleCode(c.startsWith('EQ-') ? c : 'EQ-' + c);
+  };
 };
 
 // ---------------- Rapports PDF et exports ----------------
