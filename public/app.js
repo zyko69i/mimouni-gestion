@@ -587,6 +587,7 @@ function navGroups() {
       ['#/pointage', 'clock', r === 'technicien' ? 'Mes heures' : 'Pointage'],
       ...(r !== 'technicien' ? [['#/habilitations', 'shield', 'Habilitations']] : []),
       ['#/materiel', 'box', 'Matériel'],
+      ['#/equipements', 'scan', 'Équipements QR'],
       ...(r !== 'technicien' ? [['#/vehicules', 'truck', 'Parc véhicules']] : []),
       ...(r !== 'technicien' ? [['#/carburant', 'truck', 'Carburant'], ['#/entretien', 'gear', 'Entretien véhicules'], ['#/deplacements', 'send', 'Déplacements & frais'], ['#/stocks', 'box', 'Stocks'], ...(r === 'admin' ? [['#/baremes', 'list', 'Barèmes']] : [])] : []),
       ['#/scanner', 'scan', 'Scanner'],
@@ -791,7 +792,7 @@ async function render() {
   const map = { chantier: 'chantiers', technicien: 'techniciens', equipement: 'materiel', plus: 'plus' };
   const activeKey = map[key] || key;
   $$('[data-nav]').forEach((a) => { const n = a.dataset.nav.split('/')[1] || 'home'; a.classList.toggle('active', n === activeKey); });
-  const PAGE_LABEL = { home: isTech() ? 'Mon activité' : 'Tableau de bord', chantiers: 'Chantiers', chantier: 'Chantier', planning: 'Planning', pointage: 'Pointage des heures', techniciens: 'Techniciens', technicien: 'Fiche technicien', absences: 'Présences & absences', materiel: 'Matériel', equipement: 'Équipement', scanner: 'Scanner', rapports: 'Rapports', alertes: 'Alertes', journal: "Journal d'activité", reglages: 'Réglages', profil: 'Mon profil', plus: 'Plus', envois: 'Envois refusés', vehicules: 'Parc véhicules', habilitations: 'Habilitations', temps: 'Temps & production', sites: 'Sites', documents: 'Bibliothèque documentaire', courriers: 'Courriers', maintenance: 'Maintenance', rentabilite: 'Rentabilité', couts: 'Coûts chantier', assistant: 'Assistant', caces: 'CACES', dict: 'DICT / DT', consignation: 'Consignation', dosimetrie: 'Dosimétrie', soustraitants: 'Sous-traitants', recompenses: 'Récompenses', evolution: 'Évolution professionnelle', signatures: 'Signatures', carburant: 'Carburant', entretien: 'Entretien véhicules', deplacements: 'Déplacements & frais', stocks: 'Stocks', baremes: 'Barèmes', rgpd: 'RGPD & DPO', partages: 'Délégation d\'accès', stockage: 'Stockage et synchronisation', etiquettes: 'Étiquettes QR', preuves: 'Preuves et traçabilité' };
+  const PAGE_LABEL = { home: isTech() ? 'Mon activité' : 'Tableau de bord', chantiers: 'Chantiers', chantier: 'Chantier', planning: 'Planning', pointage: 'Pointage des heures', techniciens: 'Techniciens', technicien: 'Fiche technicien', absences: 'Présences & absences', materiel: 'Matériel', equipements: 'Équipements QR', equipement: 'Équipement', scanner: 'Scanner', rapports: 'Rapports', alertes: 'Alertes', journal: "Journal d'activité", reglages: 'Réglages', profil: 'Mon profil', plus: 'Plus', envois: 'Envois refusés', vehicules: 'Parc véhicules', habilitations: 'Habilitations', temps: 'Temps & production', sites: 'Sites', documents: 'Bibliothèque documentaire', courriers: 'Courriers', maintenance: 'Maintenance', rentabilite: 'Rentabilité', couts: 'Coûts chantier', assistant: 'Assistant', caces: 'CACES', dict: 'DICT / DT', consignation: 'Consignation', dosimetrie: 'Dosimétrie', soustraitants: 'Sous-traitants', recompenses: 'Récompenses', evolution: 'Évolution professionnelle', signatures: 'Signatures', carburant: 'Carburant', entretien: 'Entretien véhicules', deplacements: 'Déplacements & frais', stocks: 'Stocks', baremes: 'Barèmes', rgpd: 'RGPD & DPO', partages: 'Délégation d\'accès', stockage: 'Stockage et synchronisation', etiquettes: 'Étiquettes QR', preuves: 'Preuves et traçabilité' };
   const label = PAGE_LABEL[key] || 'Gestion';
   const elPage = $('#tb-page'); if (elPage) elPage.textContent = label;
   const elCrumb = $('#tb-crumb-page'); if (elCrumb) elCrumb.textContent = label;
@@ -1579,6 +1580,43 @@ function qrSVG(text, cell = 4) { const q = qrcode(0, 'M'); q.addData(text); q.ma
 function labelHTML(e) {
   return `<div class="label"><div class="qr">${qrSVG(equipURL(e.id))}</div><div class="txt"><div class="co"><i></i>MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div><div class="nm">${esc(e.name)}</div><div class="cd">${esc(e.id)}</div></div></div>`;
 }
+// Inventaire transversal : tous les équipements possédant une fiche/identifiant QR,
+ // sans être limité au site actuellement sélectionné.
+ROUTES.equipements = async (v) => {
+  const all = (DF().equipment || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const q = (PL.qrEquipQ || '').toLocaleLowerCase();
+  const status = PL.qrEquipStatus || 'all';
+  const list = all.filter((e) => {
+    const hay = [e.id, e.name, e.type, e.category, e.serial, e.location, e.zone].filter(Boolean).join(' ').toLocaleLowerCase();
+    return (!q || hay.includes(q)) && (status === 'all' || (status === 'active' ? !e.qrDisabled : !!e.qrDisabled));
+  });
+  v.innerHTML = `<div class="head"><div><h1>Équipements QR <span class="muted small">(${all.length})</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Inventaire global de toutes les fiches équipement et de leurs QR codes, tous sites confondus.</p></div>
+    ${isAdmin() ? '<button class="btn primary" id="qr-new-eq">+ Créer un équipement</button>' : ''}</div>
+    <div class="grid g3 section">
+      ${kpi(all.length, 'Fiches équipement', '', '', { icon: 'box', sub: 'Tous les sites' })}
+      ${kpi(all.filter(e => !e.qrDisabled).length, 'QR actifs', 'ok', '', { icon: 'scan', sub: 'Identifiants utilisables' })}
+      ${kpi(all.filter(e => e.qrDisabled).length, 'QR désactivés', all.some(e => e.qrDisabled) ? 'warn' : 'ok', '', { icon: 'alert', sub: 'À vérifier' })}
+    </div>
+    <div class="card section">
+      <div class="toolbar">
+        <input class="inp" id="qr-equip-q" placeholder="Rechercher code, désignation, série, emplacement…" value="${esc(PL.qrEquipQ || '')}">
+        <select class="inp" id="qr-equip-status"><option value="all" ${status === 'all' ? 'selected' : ''}>Tous les QR</option><option value="active" ${status === 'active' ? 'selected' : ''}>QR actifs</option><option value="disabled" ${status === 'disabled' ? 'selected' : ''}>QR désactivés</option></select>
+      </div>
+      <div class="table-wrap"><table data-sort><thead><tr><th>Identifiant QR</th><th>Équipement</th><th>Catégorie</th><th>Site</th><th>Emplacement</th><th>QR</th><th data-nosort>Fiche</th></tr></thead><tbody>
+      ${list.map(e => `<tr><td><b>${esc(e.id)}</b></td><td>${esc(e.name || 'Sans désignation')}${demoTag(e)}</td><td class="small">${esc(e.category || e.type || '–')}</td><td>${sitePill(e.siteId || siteOfChantier(e.chantierId)) || '–'}</td><td class="small">${esc([e.building, e.local, e.zone, e.location].filter(Boolean).join(' · ') || '–')}</td><td>${e.qrDisabled ? '<span class="pill red">Désactivé</span>' : '<span class="pill green">Actif</span>'}</td><td><a class="btn sm" href="#/equipement/${encodeURIComponent(e.id)}">Ouvrir</a></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Aucun équipement trouvé.</td></tr>'}
+      </tbody></table></div>
+      <p class="muted small">${list.length} équipement(s) affiché(s), sans filtre de site.</p>
+    </div>`;
+  const search = $('#qr-equip-q', v);
+  if (search) search.oninput = () => { PL.qrEquipQ = search.value; clearTimeout(PL.qrEquipTimer); PL.qrEquipTimer = setTimeout(() => render(), 250); };
+  const filter = $('#qr-equip-status', v);
+  if (filter) filter.onchange = () => { PL.qrEquipStatus = filter.value; render(); };
+  const create = $('#qr-new-eq', v);
+  if (create) create.onclick = () => equipForm();
+  sortableTables(v);
+};
+
 ROUTES.materiel = async (v) => {
   const q = (PL.eqQ || '').toLowerCase();
   const fCat = PL.eqCat || '';
