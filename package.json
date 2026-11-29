@@ -11,6 +11,10 @@
   "scripts": {
     "check:code": "node scripts/check-code.mjs",
     "test:supabase": "node tests/supabase-smoke.mjs",
-    "migrer:supabase": "node scripts/migrer-vers-supabase.mjs"
+    "migrer:supabase": "node scripts/migrer-vers-supabase.mjs",
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }
