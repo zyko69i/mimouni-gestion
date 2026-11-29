@@ -2029,14 +2029,14 @@ function decodeCanvas(canvas) {
 }
 ROUTES.scanner = async (v) => {
   stopCamera();
-  v.innerHTML = \`<div class="head"><h1>Scanner</h1></div>
+  v.innerHTML = `<div class="head"><h1>Scanner</h1></div>
   <div class="scanbox" id="scanbox"><video id="cam" autoplay playsinline muted></video><div class="frame"></div><div class="msg" id="scan-msg">Visez l'étiquette QR de l'équipement</div></div>
   <div style="max-width:520px;margin:1rem auto">
-    <button class="btn primary bigbtn" id="start-cam">\${ICON.scan} Ouvrir la caméra</button>
+    <button class="btn primary bigbtn" id="start-cam">${ICON.scan} Ouvrir la caméra</button>
     <label class="btn bigbtn" style="margin-top:.6rem">Lire le QR code depuis une photo<input type="file" id="qr-file" accept="image/*" capture="environment" hidden></label>
     <form id="manual" class="row" style="margin-top:.8rem"><input class="inp" name="code" placeholder="Ou saisir le code (ex. EQ-AB12CD)" style="flex:1;margin:0" autocapitalize="characters"><button class="btn dark">Ouvrir</button></form>
     <p class="muted small">La caméra nécessite l'autorisation du navigateur. Vous pouvez aussi lire une photo ou saisir le code.</p>
-  </div>\`;
+  </div>`;
   const video = $('#cam', v);
   const startButton = $('#start-cam', v);
   const message = $('#scan-msg', v);
