@@ -3699,7 +3699,7 @@ ROUTES.etiquettes = async (v) => {
   const printed = all.filter((e) => e.labelPrints).length;
   v.innerHTML = `<div class="head"><div><h1>Étiquettes QR <span class="muted small">(${all.length} équipements)</span></h1>
     <p class="muted small" style="margin:.3rem 0 0">Chaque étiquette porte un lien permanent vers la fiche. Sélectionnez les équipements, choisissez la planche, imprimez ou enregistrez le QR en image.</p></div>
-    <div class="row"><button class="btn" id="etq-verify">${ICON.shield} Vérifier les liens</button><button class="btn primary" id="etq-print">${ICON.doc} Imprimer la sélection</button></div></div>
+    <div class="row"><button class="btn" id="etq-verify">${ICON.shield} Vérifier le format des liens</button><button class="btn primary" id="etq-print">${ICON.doc} Imprimer la sélection</button></div></div>
   <div class="grid g4 section">
     ${kpi(all.length, 'Étiquettes disponibles', '', '', { icon: 'box', sub: `${new Set(all.map((e) => e.siteId || siteOfChantier(e.chantierId))).size} site(s)` })}
     ${kpi(sel.size, 'Sélection', sel.size ? 'ok' : '', '', { icon: 'check', sub: 'Étiquettes à imprimer' })}
@@ -3760,7 +3760,7 @@ ROUTES.etiquettes = async (v) => {
       if (id !== expected) bad.push(e.id);
     }
     const dead = all.filter((e) => e.qrDisabled);
-    toast(`Vérification : ${all.length - bad.length} lien(s) conforme(s), ${bad.length} anomalie(s), ${dead.length} QR désactivé(s).`, 8000);
+    toast(`Contrôle du format : ${all.length - bad.length} lien(s) au format attendu, ${bad.length} anomalie(s) de format, ${dead.length} QR désactivé(s).`, 8000);
     if (bad.length) modal(`<h2>Liens non conformes</h2><p class="small">Ces étiquettes doivent être réimprimées :</p><ul>${bad.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
   };
   $('#etq-print', v).onclick = async () => {
