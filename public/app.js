@@ -1442,11 +1442,11 @@ ROUTES.techniciens = async (v) => {
   v.innerHTML = `<div class="head"><div><h1>Techniciens <span class="muted small">(${D().technicians.length})</span></h1><p class="muted small" style="margin:.3rem 0 0">Électriciens, automaticiens et encadrement répartis sur ${sitesList().length} sites.</p></div>${isAdmin() ? '<button class="btn primary" id="new-t">+ Nouveau technicien</button>' : ''}</div>
   <div class="card"><div class="toolbar"><input class="inp" id="tq" placeholder="Rechercher un nom, un métier ou une compétence…" value="${esc(PL.techQ || '')}"><select class="inp" id="tmetier" aria-label="Filtrer par métier"><option value="">Tous les métiers</option>${metiers.map((mm) => `<option value="${esc(mm)}" ${fMetier === mm ? 'selected' : ''}>${esc(mm)}</option>`).join('')}</select></div>
   <div class="table-wrap"><table data-sort><thead><tr><th>Nom</th><th>Métier</th><th>Site</th><th>Compétences</th><th>Habilitations</th><th>Aujourd'hui</th></tr></thead><tbody>
-  ${list.map((t) => { const worst = currentHabs(t).map(habStatus).sort((a, b) => b.level - a.level)[0]; const ab = absentOn(t.id, todayISO()); return `<tr class="click" data-t="${t.id}" role="link" tabindex="0" aria-label="Ouvrir la fiche de ${esc(t.firstName + ' ' + t.lastName)}"><td><b>${esc(t.firstName + ' ' + t.lastName)}</b>${demoTag(t)}${t.active === false ? ' <span class="pill">Inactif</span>' : ''}</td><td class="small">${esc(t.metier || t.position || '–')}</td><td>${sitePill(t.siteId) || '–'}</td><td class="small">${esc((t.skills || []).slice(0, 3).join(', '))}</td><td>${worst ? `<span class="pill ${worst.cls}">${esc(worst.label)}</span>` : '–'}</td><td>${ab ? `<span class="pill">${esc(absLabel(ab))}</span>` : '<span class="pill green">Disponible</span>'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Aucun technicien.</td></tr>'}
+  ${list.map((t) => { const worst = currentHabs(t).map(habStatus).sort((a, b) => b.level - a.level)[0]; const ab = absentOn(t.id, todayISO()); return `<tr class="click" data-t="${esc(t.id)}" role="link" tabindex="0" aria-label="Ouvrir la fiche de ${esc(t.firstName + ' ' + t.lastName)}"><td><b>${esc(t.firstName + ' ' + t.lastName)}</b>${demoTag(t)}${t.active === false ? ' <span class="pill">Inactif</span>' : ''}</td><td class="small">${esc(t.metier || t.position || '–')}</td><td>${sitePill(t.siteId) || '–'}</td><td class="small">${esc((t.skills || []).slice(0, 3).join(', '))}</td><td>${worst ? `<span class="pill ${worst.cls}">${esc(worst.label)}</span>` : '–'}</td><td>${ab ? `<span class="pill">${esc(absLabel(ab))}</span>` : '<span class="pill green">Disponible</span>'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Aucun technicien.</td></tr>'}
   </tbody></table></div></div>`;
   $('#tq', v).oninput = (e) => { PL.techQ = e.target.value; clearTimeout(PL.tqT); PL.tqT = setTimeout(async () => { render().then(() => { const i = $('#tq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 300); };
   const tm = $('#tmetier', v); if (tm) tm.onchange = () => { PL.techMetier = tm.value; render(); };
-  $$('[data-t]', v).forEach((r) => { const open = () => (location.hash = '#/technicien/' + r.dataset.t); r.onclick = open; r.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }; });
+  $$('[data-t]', v).forEach((r) => { const open = () => (location.hash = '#/technicien/' + encodeURIComponent(r.dataset.t)); r.onclick = open; r.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }; });
   const b = $('#new-t', v); if (b) b.onclick = () => techForm();
   sortableTables(v);
 };
@@ -1467,7 +1467,7 @@ function techForm(t = null) {
   ], onSubmit: async (vals) => {
     const body = { ...vals, skills: vals.skills.split(',').map((s) => s.trim()).filter(Boolean), active: vals.active === '1' };
     if (vals.photo && vals.photo.length) body.photo = vals.photo[0];
-    const r = t ? await api('PUT', 'technicians/' + t.id, body) : await api('POST', 'technicians', body);
+    const r = t ? await api('PUT', 'technicians/' + encodeURIComponent(t.id), body) : await api('POST', 'technicians', body);
     toast('Fiche enregistrée'); await loadData(); location.hash = '#/technicien/' + r.id; render();
   } });
 }
@@ -1493,23 +1493,23 @@ ROUTES.technicien = async (v, id) => {
   const e1 = $('#edit-t', v); if (e1) e1.onclick = () => techForm(t);
   const xj = $('#exp-json', v); if (xj) xj.onclick = () => exportFiche(t, 'json').catch((e) => toast(e.message));
   const xp = $('#exp-pdf', v); if (xp) xp.onclick = () => exportFiche(t, 'pdf').catch((e) => toast(e.message));
-  const eDel = $('#del-t', v); if (eDel) eDel.onclick = async () => { if (await confirmBox(`Supprimer définitivement le technicien ${esc(t.firstName + ' ' + t.lastName)} ? Cette action est irréversible.`, 'Supprimer')) { await api('DELETE', 'technicians/' + t.id); toast('Technicien supprimé'); location.hash = '#/techniciens'; refresh(); } };
-  const addHab = $('#add-hab-icon', v); if (addHab) addHab.onclick = () => { const e2 = $('#add-hab', v); if (e2) e2.click(); else formModal({ title: 'Ajouter / renouveler une habilitation', fields: [{ name: 'kind', label: 'Type (choisir ou saisir un nouveau référentiel)', type: 'datalist', options: HAB_KINDS, value: 'Électrique (NF C 18-510)' }, { name: 'symbol', label: 'Symbole / catégorie (choisir ou saisir)', type: 'datalist', options: habSymbols(), required: true, placeholder: 'B2V BR, SC2, R486 B…' }, { name: 'issued', label: 'Date de délivrance', type: 'date' }, { name: 'expires', label: 'Fin de validité', type: 'date', required: true }, { name: 'org', label: 'Organisme' }], onSubmit: async (vals) => { await api('POST', `technicians/${t.id}/habilitations`, vals); toast('Habilitation ajoutée'); refresh(); } }); };
+  const eDel = $('#del-t', v); if (eDel) eDel.onclick = async () => { if (!(await confirmBox(`Supprimer définitivement le technicien ${esc(t.firstName + ' ' + t.lastName)} ? Cette action est irréversible.`, 'Supprimer'))) return; eDel.disabled = true; try { await api('DELETE', 'technicians/' + encodeURIComponent(t.id)); toast('Technicien supprimé'); location.hash = '#/techniciens'; refresh(); } catch (err) { toast(err.message || 'Suppression impossible'); if (eDel.isConnected) eDel.disabled = false; } };
+  const addHab = $('#add-hab-icon', v); if (addHab) addHab.onclick = () => { const e2 = $('#add-hab', v); if (e2) e2.click(); else formModal({ title: 'Ajouter / renouveler une habilitation', fields: [{ name: 'kind', label: 'Type (choisir ou saisir un nouveau référentiel)', type: 'datalist', options: HAB_KINDS, value: 'Électrique (NF C 18-510)' }, { name: 'symbol', label: 'Symbole / catégorie (choisir ou saisir)', type: 'datalist', options: habSymbols(), required: true, placeholder: 'B2V BR, SC2, R486 B…' }, { name: 'issued', label: 'Date de délivrance', type: 'date' }, { name: 'expires', label: 'Fin de validité', type: 'date', required: true }, { name: 'org', label: 'Organisme' }], onSubmit: async (vals) => { await api('POST', `technicians/${encodeURIComponent(t.id)}/habilitations`, vals); toast('Habilitation ajoutée'); refresh(); } }); };
   const addAs = $('#add-as-icon', v); if (addAs) addAs.onclick = () => assignForm(t.id);
   const addAbs = $('#add-abs-icon', v); if (addAbs) addAbs.onclick = () => formModal({ title: 'Signaler une absence', fields: [{ name: 'type', label: 'Type', type: 'select', options: [['maladie', 'Maladie'], ['congé', 'Congé'], ['retard', 'Retard'], ['absence', 'Absence']] }, { name: 'start', label: 'Début', type: 'date', required: true }, { name: 'end', label: 'Fin', type: 'date' }, { name: 'motif', label: 'Motif', type: 'textarea' }], onSubmit: async (vals) => { await api('POST', 'absences', { ...vals, techId: t.id }); toast('Absence signalée'); refresh(); } });
-  $$('[data-hab]', v).forEach((tr) => (tr.onclick = () => { if (isAdmin()) { const hb = (t.habilitations || []).find(h => h.id === tr.dataset.hab); if (hb) formModal({ title: 'Renouveler / modifier l\'habilitation', fields: [{ name: 'kind', label: 'Type (choisir ou saisir un nouveau référentiel)', type: 'datalist', options: HAB_KINDS, value: hb.kind }, { name: 'symbol', label: 'Symbole (choisir ou saisir)', type: 'datalist', options: habSymbols(), value: hb.symbol, required: true }, { name: 'issued', label: 'Date de délivrance', type: 'date', value: hb.issued }, { name: 'expires', label: 'Fin de validité', type: 'date', value: hb.expires, required: true }, { name: 'org', label: 'Organisme', value: hb.org }, { name: 'proof', label: 'Justificatif (référence du document)', value: hb.proof }, { name: 'declared', label: 'Statut déclaré par le responsable', type: 'select', options: DECLARED, value: 'à vérifier' }], onSubmit: async (vals) => { await api('POST', `technicians/${t.id}/habilitations`, vals); toast('Habilitation mise à jour'); refresh(); } }); } }));
+  $$('[data-hab]', v).forEach((tr) => (tr.onclick = () => { if (isAdmin()) { const hb = (t.habilitations || []).find(h => h.id === tr.dataset.hab); if (hb) formModal({ title: 'Renouveler / modifier l\'habilitation', fields: [{ name: 'kind', label: 'Type (choisir ou saisir un nouveau référentiel)', type: 'datalist', options: HAB_KINDS, value: hb.kind }, { name: 'symbol', label: 'Symbole (choisir ou saisir)', type: 'datalist', options: habSymbols(), value: hb.symbol, required: true }, { name: 'issued', label: 'Date de délivrance', type: 'date', value: hb.issued }, { name: 'expires', label: 'Fin de validité', type: 'date', value: hb.expires, required: true }, { name: 'org', label: 'Organisme', value: hb.org }, { name: 'proof', label: 'Justificatif (référence du document)', value: hb.proof }, { name: 'declared', label: 'Statut déclaré par le responsable', type: 'select', options: DECLARED, value: 'à vérifier' }], onSubmit: async (vals) => { await api('POST', `technicians/${encodeURIComponent(t.id)}/habilitations`, vals); toast('Habilitation mise à jour'); refresh(); } }); } }));
   $$('[data-habstat]', v).forEach((b) => (b.onclick = (e) => {
     e.stopPropagation();
     const hb = (t.habilitations || []).find((x) => x.id === b.dataset.habstat); if (!hb) return;
     formModal({ title: 'Statut de conformité – ' + (hb.symbol || hb.kind), intro: `<p class="muted small">Statut calculé actuel : <b>${esc(habCompliance(hb).calculated)}</b>. Une habilitation sans justificatif ou à vérifier est traitée comme non conforme. Le changement est journalisé (avant / après).</p>`, fields: [
       { name: 'proof', label: 'Justificatif (référence du document)', value: hb.proof },
       { name: 'declared', label: 'Statut déclaré', type: 'select', options: DECLARED, value: hb.declared || 'à vérifier' },
-    ], onSubmit: async (vals) => { await api('PUT', `technicians/${t.id}/habilitations/${hb.id}`, vals); toast('Statut enregistré'); refresh(); } });
+    ], onSubmit: async (vals) => { await api('PUT', `technicians/${encodeURIComponent(t.id)}/habilitations/${encodeURIComponent(hb.id)}`, vals); toast('Statut enregistré'); refresh(); } });
   }));
   $$('[data-habdel]', v).forEach((b) => (b.onclick = async (e) => {
     e.stopPropagation();
     if (await confirmBox('Retirer cette habilitation de la fiche ? Les interventions déjà enregistrées restent inchangées.', 'Retirer')) {
-      try { await api('DELETE', `technicians/${t.id}/habilitations/${b.dataset.habdel}`); toast('Habilitation retirée'); refresh(); }
+      try { await api('DELETE', `technicians/${encodeURIComponent(t.id)}/habilitations/${encodeURIComponent(b.dataset.habdel)}`; toast('Habilitation retirée'); refresh(); }
       catch (err) { toast(err.message); }
     }
   }));
@@ -1518,7 +1518,7 @@ ROUTES.technicien = async (v, id) => {
     { name: 'kind', label: 'Type (choisir ou saisir un nouveau référentiel)', type: 'datalist', options: HAB_KINDS, value: 'Électrique (NF C 18-510)' }, { name: 'symbol', label: 'Symbole / catégorie (ex. B2V BR, R486 B, Opérateur)', type: 'datalist', options: habSymbols(), required: true },
     { name: 'issued', label: 'Date de délivrance', type: 'date' }, { name: 'expires', label: 'Fin de validité', type: 'date', required: true }, { name: 'org', label: 'Organisme' },
     { name: 'proof', label: 'Justificatif (référence du document, n° de titre)', placeholder: 'Sans justificatif, jamais présenté comme valide' }, { name: 'declared', label: 'Statut déclaré par le responsable', type: 'select', options: DECLARED, value: 'à vérifier' },
-  ], onSubmit: async (vals) => { await api('POST', `technicians/${t.id}/habilitations`, vals); toast('Habilitation enregistrée'); refresh(); } });
+  ], onSubmit: async (vals) => { await api('POST', `technicians/${encodeURIComponent(t.id)}/habilitations`, vals); toast('Habilitation enregistrée'); refresh(); } });
 };
 
 
@@ -2859,12 +2859,12 @@ ROUTES.temps = async (v) => {
   <div class="card section">
     <h2>${ICON.users} Détail par technicien</h2>
     <div class="table-wrap"><table data-sort><thead><tr><th>Technicien</th><th>Métier</th><th>Site</th><th>Heures ${year}</th><th>Part</th><th>Mois en cours</th></tr></thead><tbody>
-    ${byTech.map(({ t, hours }) => `<tr class="click" data-t="${t.id}"><td><b>${esc(t.firstName + ' ' + t.lastName)}</b></td><td class="small">${esc(t.metier || t.position || '–')}</td><td>${sitePill(t.siteId) || '–'}</td><td data-v="${hours}">${h(hours)}</td><td data-v="${yearTotal ? hours / yearTotal : 0}"><div class="bar thin"><i style="width:${yearTotal ? Math.min(100, (hours / yearTotal) * 400) : 0}%"></i></div></td><td>${h((months[thisMonth]?.byTech || {})[t.id] || 0)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucune heure validée.</td></tr>'}
+    ${byTech.map(({ t, hours }) => `<tr class="click" data-t="${esc(t.id)}"><td><b>${esc(t.firstName + ' ' + t.lastName)}</b></td><td class="small">${esc(t.metier || t.position || '–')}</td><td>${sitePill(t.siteId) || '–'}</td><td data-v="${hours}">${h(hours)}</td><td data-v="${yearTotal ? hours / yearTotal : 0}"><div class="bar thin"><i style="width:${yearTotal ? Math.min(100, (hours / yearTotal) * 400) : 0}%"></i></div></td><td>${h((months[thisMonth]?.byTech || {})[t.id] || 0)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucune heure validée.</td></tr>'}
     </tbody></table></div>
   </div>`;
   const ysel = $('#temps-year', v); if (ysel) ysel.onchange = () => { PL.tempsYear = Number(ysel.value); render(); };
   const rb = $('#temps-rebuild', v); if (rb) rb.onclick = async () => { rb.disabled = true; try { S.timelog = await api('POST', 'stats/rebuild'); toast('Statistiques recalculées'); render(); } catch (e) { toast(e.message); rb.disabled = false; } };
-  $$('[data-t]', v).forEach((r) => (r.onclick = () => (location.hash = '#/technicien/' + r.dataset.t)));
+  $$('[data-t]', v).forEach((r) => (r.onclick = () => (location.hash = '#/technicien/' + encodeURIComponent(r.dataset.t))));
   sortableTables(v);
 };
 
