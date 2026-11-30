@@ -1027,7 +1027,7 @@ ROUTES.home = async (v) => {
     <div class="hero-side">
       <div class="hero-actions">
         ${isAdmin() ? `<button class="btn primary" id="home-new-ch">${ICON.plus} Nouveau chantier</button>` : ''}
-        <a class="btn" href="#/pointage">${ICON.clock} Pointer</a>
+        ${isInvite() ? '' : '<a class="btn" href="#/pointage">' + ICON.clock + ' Pointer</a>'}
         <a class="btn" href="#/scanner">${ICON.scan} Scanner</a>
       </div>
       ${heroStats}
