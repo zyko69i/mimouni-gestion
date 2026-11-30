@@ -1,6 +1,6 @@
 // Service worker MIMOUNI INDUSTRIEL ÉLECTRICITÉ : application disponible hors ligne.
-const VERSION = 'mimouni-v1.8.10';
-const SHELL = ['/', '/index.html', '/app.css?v=42', '/app.js?v=74', '/manifest.webmanifest', '/vendor/qrcode.js', '/vendor/jsQR.js', '/vendor/jspdf.umd.min.js', '/vendor/jszip.min.js', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-180.png'];
+const VERSION = 'mimouni-v1.8.11';
+const SHELL = ['/', '/index.html', '/app.css?v=42', '/app.js?v=75', '/manifest.webmanifest', '/vendor/qrcode.js', '/vendor/jsQR.js', '/vendor/jspdf.umd.min.js', '/vendor/jszip.min.js', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-180.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting()));
