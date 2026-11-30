@@ -1352,7 +1352,7 @@ ROUTES.planning = async (v) => {
     });
     html += '</div>';
     document.getElementById('pl-cal').innerHTML = html;
-    $('[data-pl-chantier]', document.getElementById('pl-cal')).forEach(el => {
+    $$('[data-pl-chantier]', document.getElementById('pl-cal')).forEach(el => {
       const open = () => { location.hash = '#/chantier/' + encodeURIComponent(el.dataset.plChantier); };
       el.onclick = open;
       el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
