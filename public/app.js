@@ -3385,9 +3385,11 @@ ROUTES.partages = async (v) => {
   $('#share-new', v).onclick = newShare;
   $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
   $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
-  $$('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
-    await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render();
+    b.disabled = true;
+    try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
+    catch (err) { toast(err.message || 'Révocation impossible'); b.disabled = false; }
   }));
   sortableTables(v);
 };
