@@ -822,6 +822,13 @@ a.item:hover { color: var(--electric); }
 
 /* ============================ PLANNING ============================ */
 .pl-week { display: flex; flex-direction: column; gap: .55rem; }
+.pl-week.month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .35rem; }
+.pl-week.month .pl-day { min-width: 0; padding: .4rem; }
+.pl-week.month .pl-day-head { flex-wrap: wrap; gap: .2rem; font-size: .72rem; }
+.pl-week.month .pl-ev { flex-wrap: wrap; gap: .2rem; padding: .3rem; font-size: .72rem; }
+.pl-ev.is-link { cursor: pointer; }
+.pl-ev.is-link:focus-visible { outline: 2px solid var(--electric); outline-offset: 2px; }
+@media (max-width: 640px) { .pl-week.month { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .pl-day { border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; background: #fff; }
 .pl-day.we { background: var(--surface-2); }
 .pl-day.today { border-color: #B9D2F7; box-shadow: 0 0 0 3px rgba(37, 99, 235, .09); }
