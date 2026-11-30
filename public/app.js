@@ -1688,8 +1688,8 @@ function equipForm(e = null) {
     { name: 'userId', label: 'Utilisateur référent', type: 'select', options: [['', '–'], ...DF().technicians.map((t) => [t.id, t.firstName + ' ' + t.lastName])], value: e?.userId },
     { name: 'specs', label: 'Caractéristiques techniques', type: 'textarea', value: e?.specs },
   ], submitLabel: e ? 'Enregistrer' : 'Créer la fiche et le QR code', onSubmit: async (vals) => {
-    const r = e ? await api('PUT', 'equipment/' + e.id, vals) : await api('POST', 'equipment', vals);
-    toast(e ? 'Équipement modifié' : 'Fiche créée – QR code ' + r.id); await loadData(); location.hash = '#/equipement/' + r.id; render();
+    const r = e ? await api('PUT', 'equipment/' + encodeURIComponent(e.id), vals) : await api('POST', 'equipment', vals);
+    toast(e ? 'Équipement modifié' : 'Fiche créée – QR code ' + r.id); await loadData(); location.hash = '#/equipement/' + encodeURIComponent(r.id); render();
   } });
 }
 function printLabel(e) {
