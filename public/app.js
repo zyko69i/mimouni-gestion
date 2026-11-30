@@ -509,7 +509,7 @@ function viewLogin(msg = '', equipInfo = null) {
           <h1>Connexion</h1>
           <p>Accédez à votre espace de gestion.</p>
         </div>
-        ${equipInfo ? `<div class="notice" style="margin:0 0 1.1rem">${ICON.shield}<span><b>Accès réservé.</b><br>Équipement : <b>${esc(equipInfo.name)}</b> <span class="muted">(${esc(equipInfo.id)})</span><br>Connectez-vous pour voir la fiche et ajouter une intervention.</span></div>` : ''}
+        ${equipInfo ? `<div class="notice" style="margin:0 0 1.1rem">${ICON.shield}<span><b>Accès réservé.</b><br>Équipement : <b>${esc(equipInfo.name)}</b> <span class="muted">(${esc(equipInfo.id)})</span><br>Connectez-vous pour consulter la fiche.</span></div>` : ''}
         <form id="login-form" novalidate>
           <label class="f">Identifiant<input name="login" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ex. : admin, prenom.nom"></label>
           <label class="f">Mot de passe<span class="pw-wrap"><input name="password" type="password" autocomplete="current-password" placeholder="••••••••"><button type="button" class="pw-eye" id="pw-eye" aria-label="Afficher le mot de passe" aria-pressed="false">${EYE_OPEN}</button></span></label>
@@ -826,22 +826,49 @@ async function start() {
   if (await tryPublicShare()) return;
   await queueRefresh().catch(() => {});
   await rejectedLoad().catch(() => {});
-  const m = location.pathname.match(/^\/e\/([A-Za-z0-9-]+)/);
-  const eqFromUrl = m ? m[1] : null;
+  const pathParts = location.pathname.split('/');
+  const eqFromUrl = pathParts[1] === 'e' ? pathParts[2] : null;
+  const qrVersionFromUrl = new URLSearchParams(location.search).get('v') || '';
   if (!S.token) {
     let info = null;
-    if (eqFromUrl) { try { info = await api('GET', 'public/e/' + eqFromUrl); } catch { info = { id: eqFromUrl, name: 'Équipement ' + eqFromUrl }; } sessionStorage.setItem('mimouni_after_login', eqFromUrl); }
+    if (eqFromUrl) {
+      try {
+        info = await api('GET', 'public/e/' + encodeURIComponent(eqFromUrl) + (qrVersionFromUrl ? '?v=' + encodeURIComponent(qrVersionFromUrl) : ''));
+        sessionStorage.setItem('mimouni_after_login', eqFromUrl);
+        sessionStorage.setItem('mimouni_after_login_v', qrVersionFromUrl);
+      } catch {
+        sessionStorage.removeItem('mimouni_after_login');
+        sessionStorage.removeItem('mimouni_after_login_v');
+        return viewLogin('Cette étiquette QR est invalide, désactivée ou périmée. Demandez une nouvelle étiquette à l’administrateur.');
+      }
+    }
     return viewLogin('', info);
   }
   try { await loadData(); }
   catch (e) { if (!S.token) return; return viewLogin(e.message); }
   if (!S.me) return viewLogin();
-  const after = eqFromUrl || sessionStorage.getItem('mimouni_after_login');
+  let after = eqFromUrl || sessionStorage.getItem('mimouni_after_login');
+  const afterVersion = eqFromUrl ? qrVersionFromUrl : (sessionStorage.getItem('mimouni_after_login_v') || '');
   sessionStorage.removeItem('mimouni_after_login');
+  sessionStorage.removeItem('mimouni_after_login_v');
   if (eqFromUrl) history.replaceState(null, '', '/');
+  if (after) {
+    try {
+      const eq = await api('GET', 'equipment/' + encodeURIComponent(after));
+      const currentVersion = Number(eq.qrVersion || 1);
+      const requestedVersion = afterVersion ? Number(afterVersion) : 0;
+      if (eq.qrDisabled || (requestedVersion ? requestedVersion !== currentVersion : currentVersion !== 1)) {
+        toast('Cette étiquette QR est désactivée ou périmée. Demandez une nouvelle étiquette.');
+        after = null;
+      }
+    } catch (e) {
+      toast(e.message || 'Équipement inaccessible ou hors de votre périmètre.');
+      after = null;
+    }
+  }
   renderShell();
-  if (after) location.hash = '#/equipement/' + after; else render();
-  if (after && location.hash === '#/equipement/' + after) render();
+  if (after) location.hash = '#/equipement/' + encodeURIComponent(after); else render();
+  if (after && location.hash === '#/equipement/' + encodeURIComponent(after)) render();
   proposeSync();
 }
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
@@ -1590,11 +1617,11 @@ ROUTES.absences = async (v) => {
 
 // ---------------- Matériel et QR codes ----------------
 // Lien permanent imprimé sur les étiquettes : toujours l'adresse définitive du site
-const CANONICAL = 'https://mimouni-industriel-electricite.vercel.app';
-const equipURL = (id) => CANONICAL + '/e/' + id;
+const CANONICAL = 'https://mimo-gestion.onrender.com';
+const equipURL = (id, version = 1) => CANONICAL + '/e/' + encodeURIComponent(id) + '?v=' + encodeURIComponent(version);
 function qrSVG(text, cell = 4) { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: cell, margin: 2, scalable: true }); }
 function labelHTML(e) {
-  return `<div class="label"><div class="qr">${qrSVG(equipURL(e.id))}</div><div class="txt"><div class="co"><i></i>MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div><div class="nm">${esc(e.name)}</div><div class="cd">${esc(e.id)}</div></div></div>`;
+  return `<div class="label"><div class="qr">${qrSVG(equipURL(e.id, e.qrVersion || 1))}</div><div class="txt"><div class="co"><i></i>MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div><div class="nm">${esc(e.name)}</div><div class="cd">${esc(e.id)}</div></div></div>`;
 }
 // Inventaire transversal : tous les équipements possédant une fiche/identifiant QR,
  // sans être limité au site actuellement sélectionné.
@@ -1765,7 +1792,7 @@ ROUTES.equipement = async (v, id) => {
   </div>
   <div class="grid g2">
     ${isAdmin() ? `<div class="card"><h2>QR code permanent et étiquette (50 × 30 mm)</h2>
-      <p class="small muted">Lien permanent : ${esc(equipURL(e.id))}<br>Version du QR : v${Number(e.qrVersion || 1)} · étiquettes imprimées : ${e.labelPrints || 0}. Une réimpression garde toujours le même QR code.</p>
+      <p class="small muted">Lien permanent : ${esc(equipURL(e.id, e.qrVersion || 1))}<br>Version du QR : v${Number(e.qrVersion || 1)} · étiquettes imprimées : ${e.labelPrints || 0}. Une réimpression garde toujours le même QR code.</p>
       ${e.qrDisabled ? `<div class="notice" style="border-color:#DC2626">${ICON.alert}<span><b>QR code désactivé</b> le ${fmtDT(e.qrDisabledAt)} – ${esc(e.qrDisabledReason || '')}. Le scan affiche que l'étiquette n'est plus valable.</span></div>` : ''}
       <div class="label-preview" id="label-prev">${labelHTML(e)}</div>
       <div class="row" style="margin-top:.7rem;flex-wrap:wrap">
@@ -2096,12 +2123,36 @@ function reportTreat(r) {
 // ---------------- Scanner ----------------
 let camStream = null, scanTimer = null;
 function stopCamera() { if (scanTimer) cancelAnimationFrame(scanTimer); scanTimer = null; if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; } }
-function handleCode(raw) {
+async function handleCode(raw) {
   const txt = String(raw || '').trim();
-  const m = txt.match(/\/e\/([A-Za-z0-9-]+)/) || txt.match(/^(EQ-[A-Za-z0-9]+)$/i);
-  if (!m) { toast('QR code non reconnu : ce n\'est pas une étiquette MIMOUNI INDUSTRIEL ÉLECTRICITÉ.'); return false; }
+  let id = '', requestedVersion = 0, fromUrl = false;
+  const marker = txt.indexOf('/e/');
+  if (marker >= 0) {
+    fromUrl = true;
+    const tail = txt.slice(marker + 3);
+    const parts = tail.split('?');
+    id = parts[0].split('/')[0];
+    requestedVersion = Number(new URLSearchParams(parts[1] || '').get('v') || 0);
+  } else if (/^EQ-[A-Za-z0-9]+$/i.test(txt)) id = txt;
+  if (!id || !/^EQ-[A-Za-z0-9]+$/i.test(id)) {
+    toast('QR code non reconnu : ce n’est pas une étiquette MIMOUNI INDUSTRIEL ÉLECTRICITÉ.');
+    return false;
+  }
+  id = id.toUpperCase();
+  try {
+    const e = await api('GET', 'equipment/' + encodeURIComponent(id));
+    const currentVersion = Number(e.qrVersion || 1);
+    if (e.qrDisabled) throw new Error('Cette étiquette QR a été désactivée par l’administrateur.');
+    if (fromUrl && (requestedVersion ? requestedVersion !== currentVersion : currentVersion !== 1)) throw new Error('Cette étiquette QR est périmée. Demandez une nouvelle impression.');
+  } catch (err) {
+    stopCamera();
+    const message = $('#scan-msg');
+    if (message) message.textContent = err.message || 'Équipement inaccessible.';
+    toast(err.message || 'Équipement inaccessible.');
+    return true;
+  }
   stopCamera(); if (navigator.vibrate) navigator.vibrate(80);
-  location.hash = '#/equipement/' + m[1].toUpperCase();
+  location.hash = '#/equipement/' + encodeURIComponent(id);
   return true;
 }
 function decodeCanvas(canvas) {
@@ -2192,7 +2243,7 @@ ROUTES.scanner = async (v) => {
               ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
               code = decodeCanvas(canvas);
             }
-            if (code && handleCode(code)) return;
+            if (code && await handleCode(code)) return;
           } catch (err) {
             console.warn('Lecture QR :', err);
           } finally {
@@ -2224,7 +2275,7 @@ ROUTES.scanner = async (v) => {
     if (!f) return;
     const url = URL.createObjectURL(f);
     const img = new Image();
-    img.onload = () => {
+    img.onload = async () => {
       try {
         const c = document.createElement('canvas');
         const s = Math.min(1, 1600 / Math.max(img.width, img.height));
@@ -2233,7 +2284,7 @@ ROUTES.scanner = async (v) => {
         c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height);
         const code = decodeCanvas(c);
         if (!code) message.textContent = 'Aucun QR code lisible sur cette photo.';
-        else handleCode(code);
+        else await handleCode(code);
       } finally {
         URL.revokeObjectURL(url);
         ev.target.value = '';
@@ -2242,10 +2293,10 @@ ROUTES.scanner = async (v) => {
     img.onerror = () => { URL.revokeObjectURL(url); message.textContent = 'Impossible de lire cette image.'; };
     img.src = url;
   };
-  $('#manual', v).onsubmit = (ev) => {
+  $('#manual', v).onsubmit = async (ev) => {
     ev.preventDefault();
     const c = ev.target.code.value.trim().toUpperCase();
-    if (c) handleCode(c.startsWith('EQ-') ? c : 'EQ-' + c);
+    if (c) await handleCode(c.startsWith('EQ-') ? c : 'EQ-' + c);
   };
 };
 
@@ -3821,13 +3872,13 @@ ROUTES.etiquettes = async (v) => {
   $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
   $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
-    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id, e.qrVersion || 1))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id, e.qrVersion || 1))}</a></p>`;
   }));
   $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
     if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
     try {
-      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id, e.qrVersion || 1)); qr.make();
       const url = qr.createDataURL(12, 4);
       const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
       toast('QR enregistré : ' + e.id);
@@ -3835,13 +3886,13 @@ ROUTES.etiquettes = async (v) => {
   }));
   $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
     const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
-    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
-    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+    try { await navigator.clipboard.writeText(equipURL(e.id, e.qrVersion || 1)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id, e.qrVersion || 1))}" onclick="this.select()">`); }
   }));
   $('#etq-verify', v).onclick = async () => {
     const bad = [];
     for (const e of all) {
-      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const id = new URL(equipURL(e.id, e.qrVersion || 1)).pathname.split('/').pop();
       const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
       if (id !== expected) bad.push(e.id);
     }
@@ -3878,7 +3929,7 @@ function printSheet(equips, fmt) {
   const single = fmt.cols === 1 && fmt.rows === 1;
   const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
   const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
-      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id, e.qrVersion || 1), 3)}</div>
       <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
         <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
         <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
@@ -4703,13 +4754,13 @@ ROUTES.etiquettes = async (v) => {
   $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
   $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
-    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id, e.qrVersion || 1))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id, e.qrVersion || 1))}</a></p>`;
   }));
   $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
     if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
     try {
-      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id, e.qrVersion || 1)); qr.make();
       const url = qr.createDataURL(12, 4);
       const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
       toast('QR enregistré : ' + e.id);
@@ -4717,13 +4768,13 @@ ROUTES.etiquettes = async (v) => {
   }));
   $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
     const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
-    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
-    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+    try { await navigator.clipboard.writeText(equipURL(e.id, e.qrVersion || 1)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id, e.qrVersion || 1))}" onclick="this.select()">`); }
   }));
   $('#etq-verify', v).onclick = async () => {
     const bad = [];
     for (const e of all) {
-      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const id = new URL(equipURL(e.id, e.qrVersion || 1)).pathname.split('/').pop();
       const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
       if (id !== expected) bad.push(e.id);
     }
@@ -4760,7 +4811,7 @@ function printSheet(equips, fmt) {
   const single = fmt.cols === 1 && fmt.rows === 1;
   const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
   const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
-      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id, e.qrVersion || 1), 3)}</div>
       <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
         <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
         <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
@@ -5578,13 +5629,13 @@ ROUTES.etiquettes = async (v) => {
   $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
   $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
-    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id, e.qrVersion || 1))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id, e.qrVersion || 1))}</a></p>`;
   }));
   $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
     if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
     try {
-      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id, e.qrVersion || 1)); qr.make();
       const url = qr.createDataURL(12, 4);
       const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
       toast('QR enregistré : ' + e.id);
@@ -5592,13 +5643,13 @@ ROUTES.etiquettes = async (v) => {
   }));
   $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
     const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
-    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
-    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+    try { await navigator.clipboard.writeText(equipURL(e.id, e.qrVersion || 1)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id, e.qrVersion || 1))}" onclick="this.select()">`); }
   }));
   $('#etq-verify', v).onclick = async () => {
     const bad = [];
     for (const e of all) {
-      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const id = new URL(equipURL(e.id, e.qrVersion || 1)).pathname.split('/').pop();
       const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
       if (id !== expected) bad.push(e.id);
     }
@@ -5635,7 +5686,7 @@ function printSheet(equips, fmt) {
   const single = fmt.cols === 1 && fmt.rows === 1;
   const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
   const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
-      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id, e.qrVersion || 1), 3)}</div>
       <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
         <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
         <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
@@ -6460,13 +6511,13 @@ ROUTES.etiquettes = async (v) => {
   $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
   $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
-    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id, e.qrVersion || 1))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id, e.qrVersion || 1))}</a></p>`;
   }));
   $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
     if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
     try {
-      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id, e.qrVersion || 1)); qr.make();
       const url = qr.createDataURL(12, 4);
       const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
       toast('QR enregistré : ' + e.id);
@@ -6474,13 +6525,13 @@ ROUTES.etiquettes = async (v) => {
   }));
   $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
     const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
-    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
-    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+    try { await navigator.clipboard.writeText(equipURL(e.id, e.qrVersion || 1)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id, e.qrVersion || 1))}" onclick="this.select()">`); }
   }));
   $('#etq-verify', v).onclick = async () => {
     const bad = [];
     for (const e of all) {
-      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const id = new URL(equipURL(e.id, e.qrVersion || 1)).pathname.split('/').pop();
       const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
       if (id !== expected) bad.push(e.id);
     }
@@ -6517,7 +6568,7 @@ function printSheet(equips, fmt) {
   const single = fmt.cols === 1 && fmt.rows === 1;
   const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
   const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
-      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id, e.qrVersion || 1), 3)}</div>
       <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
         <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
         <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
@@ -7327,13 +7378,13 @@ ROUTES.etiquettes = async (v) => {
   $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
   $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
-    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id, e.qrVersion || 1))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id, e.qrVersion || 1))}</a></p>`;
   }));
   $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
     if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
     try {
-      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id, e.qrVersion || 1)); qr.make();
       const url = qr.createDataURL(12, 4);
       const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
       toast('QR enregistré : ' + e.id);
@@ -7341,13 +7392,13 @@ ROUTES.etiquettes = async (v) => {
   }));
   $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
     const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
-    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
-    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+    try { await navigator.clipboard.writeText(equipURL(e.id, e.qrVersion || 1)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id, e.qrVersion || 1))}" onclick="this.select()">`); }
   }));
   $('#etq-verify', v).onclick = async () => {
     const bad = [];
     for (const e of all) {
-      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const id = new URL(equipURL(e.id, e.qrVersion || 1)).pathname.split('/').pop();
       const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
       if (id !== expected) bad.push(e.id);
     }
@@ -7384,7 +7435,7 @@ function printSheet(equips, fmt) {
   const single = fmt.cols === 1 && fmt.rows === 1;
   const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
   const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
-      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id, e.qrVersion || 1), 3)}</div>
       <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
         <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
         <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
@@ -8209,13 +8260,13 @@ ROUTES.etiquettes = async (v) => {
   $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
   $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
-    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id, e.qrVersion || 1))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id, e.qrVersion || 1))}</a></p>`;
   }));
   $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
     if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
     try {
-      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id, e.qrVersion || 1)); qr.make();
       const url = qr.createDataURL(12, 4);
       const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
       toast('QR enregistré : ' + e.id);
@@ -8223,13 +8274,13 @@ ROUTES.etiquettes = async (v) => {
   }));
   $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
     const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
-    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
-    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+    try { await navigator.clipboard.writeText(equipURL(e.id, e.qrVersion || 1)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id, e.qrVersion || 1))}" onclick="this.select()">`); }
   }));
   $('#etq-verify', v).onclick = async () => {
     const bad = [];
     for (const e of all) {
-      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const id = new URL(equipURL(e.id, e.qrVersion || 1)).pathname.split('/').pop();
       const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
       if (id !== expected) bad.push(e.id);
     }
@@ -8266,7 +8317,7 @@ function printSheet(equips, fmt) {
   const single = fmt.cols === 1 && fmt.rows === 1;
   const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
   const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
-      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id, e.qrVersion || 1), 3)}</div>
       <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
         <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
         <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
@@ -9084,13 +9135,13 @@ ROUTES.etiquettes = async (v) => {
   $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
   $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
-    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id, e.qrVersion || 1))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id, e.qrVersion || 1))}</a></p>`;
   }));
   $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
     if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
     try {
-      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id, e.qrVersion || 1)); qr.make();
       const url = qr.createDataURL(12, 4);
       const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
       toast('QR enregistré : ' + e.id);
@@ -9098,13 +9149,13 @@ ROUTES.etiquettes = async (v) => {
   }));
   $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
     const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
-    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
-    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+    try { await navigator.clipboard.writeText(equipURL(e.id, e.qrVersion || 1)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id, e.qrVersion || 1))}" onclick="this.select()">`); }
   }));
   $('#etq-verify', v).onclick = async () => {
     const bad = [];
     for (const e of all) {
-      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const id = new URL(equipURL(e.id, e.qrVersion || 1)).pathname.split('/').pop();
       const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
       if (id !== expected) bad.push(e.id);
     }
@@ -9141,7 +9192,7 @@ function printSheet(equips, fmt) {
   const single = fmt.cols === 1 && fmt.rows === 1;
   const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
   const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
-      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id, e.qrVersion || 1), 3)}</div>
       <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
         <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
         <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
@@ -9966,13 +10017,13 @@ ROUTES.etiquettes = async (v) => {
   $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
   $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
-    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id, e.qrVersion || 1))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id, e.qrVersion || 1))}</a></p>`;
   }));
   $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
     if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
     try {
-      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id, e.qrVersion || 1)); qr.make();
       const url = qr.createDataURL(12, 4);
       const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
       toast('QR enregistré : ' + e.id);
@@ -9980,13 +10031,13 @@ ROUTES.etiquettes = async (v) => {
   }));
   $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
     const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
-    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
-    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+    try { await navigator.clipboard.writeText(equipURL(e.id, e.qrVersion || 1)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id, e.qrVersion || 1))}" onclick="this.select()">`); }
   }));
   $('#etq-verify', v).onclick = async () => {
     const bad = [];
     for (const e of all) {
-      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const id = new URL(equipURL(e.id, e.qrVersion || 1)).pathname.split('/').pop();
       const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
       if (id !== expected) bad.push(e.id);
     }
@@ -10023,7 +10074,7 @@ function printSheet(equips, fmt) {
   const single = fmt.cols === 1 && fmt.rows === 1;
   const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
   const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
-      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id, e.qrVersion || 1), 3)}</div>
       <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
         <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
         <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
