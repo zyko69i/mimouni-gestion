@@ -573,7 +573,7 @@ function navGroups() {
     ['#/', 'home', 'Tableau de bord'], ['#/chantiers', 'site', 'Chantiers'], ['#/planning', 'cal', 'Planning'],
     ['#/techniciens', 'users', 'Équipe'], ['#/materiel', 'box', 'Matériel'], ['#/equipements', 'scan', 'Équipements QR'],
     ['#/scanner', 'scan', 'Scanner'], ['#/documents', 'doc', 'Bibliothèque'], ['#/courriers', 'send', 'Courriers'],
-    ['#/maintenance', 'gear', 'Maintenance'], ['#/absences', 'abs', 'Présences & absences'],
+    ['#/maintenance', 'gear', 'Maintenance'], ['#/vehicules', 'truck', 'Véhicules'], ['#/absences', 'abs', 'Présences & absences'],
   ] }];
   let alertCount = 0;
   try {
@@ -2615,7 +2615,7 @@ function vehicleAlerts(list) {
   return out.sort((a, b) => a.n - b.n);
 }
 ROUTES.vehicules = async (v) => {
-  if (isTech()) { v.innerHTML = '<div class="card"><p>Le parc véhicules est réservé aux chefs de chantier et à l\'administrateur.</p></div>'; return; }
+  if (isTech() && !isInvite()) { v.innerHTML = '<div class="card"><p>Le parc véhicules est réservé aux chefs de chantier et à l\'administrateur.</p></div>'; return; }
   const all = siteVehicles();
   const q = (PL.vehQ || '').toLowerCase();
   const fStatus = PL.vehStatus || '';
