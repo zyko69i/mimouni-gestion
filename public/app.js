@@ -1804,13 +1804,27 @@ ROUTES.equipement = async (v, id) => {
     const r = await api('POST', `equipment/${e.id}/history`, body, { queueable: true, kind: 'intervention', label: 'Intervention sur ' + e.name });
     toast(r.queued ? 'Hors ligne : enregistré sur l\'appareil (envoi au retour du réseau).' : 'Intervention enregistrée'); render();
   } }));
-  $$('[data-correct]', v).forEach((b) => (b.onclick = () => { const o = hist.find((x) => x.id === b.dataset.correct); formModal({ title: 'Corriger une entrée', intro: `<div class="notice small">Original (${fmtDT(o.at)}) : ${esc(o.content)}</div><p class="muted small">L'original n'est pas effacé : la correction est ajoutée et liée à l'entrée d'origine.</p>`, fields: [
-    { name: 'content', label: 'Information corrigée', type: 'textarea', required: true }, { name: 'reason', label: 'Motif de la correction', required: true },
-  ], onSubmit: async (vals) => { const r = await api('POST', `equipment/${e.id}/history`, { ...vals, type: 'correction', correctsId: o.id, clientId: uid() }, { queueable: true, kind: 'correction', label: 'Correction sur ' + e.name }); toast(r.queued ? 'Hors ligne : correction en attente.' : 'Correction ajoutée'); render(); } }); }));
+  $('[data-correct]', v).forEach((b) => (b.onclick = () => {
+    const o = hist.find((x) => x.id === b.dataset.correct);
+    if (!o) { toast('Cette entrée n’est plus disponible. Actualisez la fiche.'); return; }
+    formModal({ title: 'Corriger une entrée', intro: `<div class="notice small">Original (${fmtDT(o.at)}) : ${esc(o.content)}</div><p class="muted small">L'original n'est pas effacé : la correction est ajoutée et liée à l'entrée d'origine.</p>`, fields: [
+      { name: 'content', label: 'Information corrigée', type: 'textarea', required: true }, { name: 'reason', label: 'Motif de la correction', required: true },
+    ], onSubmit: async (vals) => {
+      const r = await api('POST', `equipment/${encodeURIComponent(e.id)}/history`, { ...vals, type: 'correction', correctsId: o.id, clientId: uid() }, { queueable: true, kind: 'correction', label: 'Correction sur ' + e.name });
+      toast(r.queued ? 'Hors ligne : correction en attente.' : 'Correction ajoutée'); render();
+    } });
+  }));
   on('#qr-regen', async () => { if (!(await confirmBox('Régénérer le QR code ? La version augmente et les anciennes étiquettes imprimées ne sont plus valables (le lien de la fiche reste identique).', 'Régénérer'))) return; try { await api('POST', `equipment/${e.id}/qr`, { action: 'regenerate', reason: 'régénération demandée' }); toast('QR code régénéré'); refresh(); } catch (ex) { toast(ex.message); } });
   on('#qr-toggle', async () => { const act = e.qrDisabled ? 'reactivate' : 'deactivate'; const why = act === 'deactivate' ? await confirmBox('Désactiver ce QR code ? Le scan signalera une étiquette non valable.', 'Désactiver') : true; if (!why) return; try { await api('POST', `equipment/${e.id}/qr`, { action: act, reason: act === 'deactivate' ? 'étiquette retirée ou remplacée' : 'remise en service' }); toast(act === 'deactivate' ? 'QR code désactivé' : 'QR code réactivé'); refresh(); } catch (ex) { toast(ex.message); } });
   on('#eq-report', () => reportForm(e));
-  $$('[data-mask]', v).forEach((b) => (b.onclick = () => formModal({ title: 'Masquer une entrée', intro: '<p class="muted small">L\'entrée n\'est jamais effacée : elle est masquée pour les chefs et techniciens, avec un motif tracé.</p>', fields: [{ name: 'reason', label: 'Motif', required: true }], onSubmit: async (vals) => { await api('POST', `equipment/${e.id}/history`, { type: 'masquage', correctsId: b.dataset.mask, reason: vals.reason }); toast('Entrée masquée (tracé)'); render(); } })));
+  $('[data-mask]', v).forEach((b) => (b.onclick = () => {
+    const targetId = b.dataset.mask;
+    if (!hist.some((x) => x.id === targetId)) { toast('Cette entrée n’est plus disponible. Actualisez la fiche.'); return; }
+    formModal({ title: 'Masquer une entrée', intro: '<p class="muted small">L’entrée n’est jamais effacée : elle est masquée pour les chefs et techniciens, avec un motif tracé.</p>', fields: [{ name: 'reason', label: 'Motif', required: true }], onSubmit: async (vals) => {
+      await api('POST', `equipment/${encodeURIComponent(e.id)}/history`, { type: 'masquage', correctsId: targetId, reason: vals.reason });
+      toast('Entrée masquée (tracé)'); render();
+    } });
+  }));
 };
 
 
