@@ -1164,7 +1164,7 @@ async function route(req) {
       const eq = body.equipId ? await db.get('equipment', body.equipId) : null;
       if (body.equipId && !eq) return bad('Équipement inconnu.');
       if (eq && user.role !== 'admin' && !canSeeEquipmentRecord(eq, user, await scope(user))) return deny('Cet équipement ne fait pas partie de votre périmètre.');
-      if (!eq && body.siteId && user.role !== 'admin' && !visibleSitesFor(user, await scope(user)).has(str(body.siteId, 20))) return deny('Ce site ne fait pas partie de votre périmètre.');
+      if (!eq && user.role !== 'admin') { const siteId = str(body.siteId, 20); if (!siteId || !visibleSitesFor(user, await scope(user)).has(siteId)) return deny('Choisissez un site de votre périmètre.'); }
       const rep = {
         id: 'SIG-' + rid(6), equipId: eq ? eq.id : '', siteId: eq ? eq.siteId || '' : str(body.siteId, 20),
         type: REPORT_TYPES.includes(body.type) ? body.type : 'Panne',
