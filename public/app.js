@@ -1331,7 +1331,7 @@ ROUTES.planning = async (v) => {
     const title = PL.mode === 'day' ? parseD(PL.anchor).toLocaleDateString('fr-FR', {weekday:'long', day:'numeric', month:'long'}) : PL.mode === 'week' ? `Semaine du ${fmtD(days[0])} au ${fmtD(days[6])}` : parseD(PL.anchor).toLocaleDateString('fr-FR', {month:'long', year:'numeric'});
     document.getElementById('pl-title').textContent = title;
     const assigns = d.assignments.filter(a => days.includes(a.date));
-    let html = '<div class="pl-week">';
+    let html = `<div class="pl-week ${PL.mode === 'month' ? 'month' : ''}">`;
     days.forEach(day => {
       const dayAs = assigns.filter(a => a.date === day);
       const we = !isWorkDay(day);
@@ -1344,12 +1344,17 @@ ROUTES.planning = async (v) => {
         const tech = techs.find(t => t.id === a.techId);
         const ch = chantierById(a.chantierId);
         const color = a.status === 'Terminé' ? '#0E9F6E' : a.status === 'En attente' ? '#F59E0B' : '#2563EB';
-        html += `<div class="pl-ev" style="--c:${color}"><b>${esc(ch?.name || a.name || 'Intervention')}</b><span class="muted">${esc(tech ? tech.firstName + ' ' + tech.lastName : '')}</span><span class="pill" style="margin-left:auto">${esc(a.slot || 'Journée')}</span></div>`;
+        html += `<div class="pl-ev ${ch ? 'is-link' : ''}" ${ch ? `role="link" tabindex="0" data-pl-chantier="${esc(ch.id)}" aria-label="Ouvrir le chantier ${esc(ch.name)}"` : ''} style="--c:${color}"><b>${esc(ch?.name || a.name || 'Intervention')}</b><span class="muted">${esc(tech ? tech.firstName + ' ' + tech.lastName : '')}</span><span class="pill" style="margin-left:auto">${esc(a.slot || 'Journée')}</span></div>`;
       });
       html += '</div>';
     });
     html += '</div>';
     document.getElementById('pl-cal').innerHTML = html;
+    $('[data-pl-chantier]', document.getElementById('pl-cal')).forEach(el => {
+      const open = () => { location.hash = '#/chantier/' + el.dataset.plChantier; };
+      el.onclick = open;
+      el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+    });
     const load = {};
     weekAssigns.forEach(a => { load[a.techId] = (load[a.techId] || 0) + 1; });
     const items = techs.map(t => ({ l: t.firstName + ' ' + (t.lastName || ''), v: load[t.id] || 0 })).sort((a, b) => b.v - a.v).slice(0, 8);
@@ -1366,7 +1371,8 @@ ROUTES.planning = async (v) => {
     render();
   });
   $('[data-today]', v).onclick = () => { PL.anchor = todayISO(); render(); };
-  document.getElementById('new-inter').onclick = () => openInterventionForm();
+  const addInterButton = document.getElementById('new-inter');
+  if (addInterButton) addInterButton.onclick = () => openInterventionForm();
 };
 function assignForm(techId) { openInterventionForm(techId); }
 function openInterventionForm(preTech = '') {
