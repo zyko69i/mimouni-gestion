@@ -3119,7 +3119,6152 @@ ROUTES.envois = async (v) => {
     try { await api(x.method, x.path, body); await rejectedRemove(x.qid); toast('Envoyé ✔'); await refresh(); }
     catch (e) { x.error = e.message; x.body = body; x.rejectedAt = new Date().toISOString(); await rejectedSave(); throw e; }
   };
-  $('[data-rj-send]', v).forEach((b) => (b.onclick = async () => {
+  $(((b) => (b.onclick = async () => {
+    const x = find(b.dataset.rjSend); if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    b.disabled = true;
+    try { await resend(x, x.body); }
+    catch (e) { await alertBox(e.message, 'Toujours refusé'); render(); }
+    finally { if (b.isConnected) b.disabled = false; }
+  }));
+  $(((b) => (b.onclick = async () => {
+    if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) {
+      b.disabled = true;
+      try { await rejectedRemove(b.dataset.rjDrop); render(); }
+      catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
+    }
+  }));
+  $(((b) => (b.onclick = () => {
+    const x = find(b.dataset.rjFix);
+    if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
+    if (x.kind === 'pointage') return sheetForm(x.body, { clientId: x.body.clientId, onDone: async () => { await rejectedRemove(x.qid); render(); } });
+    const skip = ['clientId', 'offline', 'photos', 'baseUpdatedAt', 'clientAt', 'lines', 'correctsId'];
+    const keys = Object.keys(x.body).filter((k) => !skip.includes(k) && ['string', 'number'].includes(typeof x.body[k]));
+    formModal({ title: 'Corriger : ' + x.label, intro: `<p class="err small">Motif du refus : ${esc(x.error)}</p>`, submitLabel: 'Renvoyer', fields: keys.map((k) => ({ name: k, label: k, value: x.body[k], type: typeof x.body[k] === 'number' ? 'number' : 'text' })),
+      onSubmit: async (vals) => { const body = { ...x.body }; keys.forEach((k) => { body[k] = typeof x.body[k] === 'number' ? Number(vals[k]) : vals[k]; }); await resend(x, body); render(); } });
+  }));
+};
+
+ROUTES.profil = async (v) => {
+  v.innerHTML = `<div class="head"><h1>Mon profil</h1></div><div class="card"><table><tr><th>Nom</th><td>${esc(S.me.name)}</td></tr><tr><th>Identifiant</th><td>${esc(S.me.login)}</td></tr><tr><th>Rôle</th><td>${esc(ROLE_LABEL[S.me.role])}</td></tr><tr><th>Version</th><td>${APP_VERSION}</td></tr></table>
+  <div class="row" style="margin-top:.8rem"><button class="btn" id="pw">Changer mon mot de passe</button><button class="btn" id="out">Se déconnecter</button></div></div>`;
+  $('#pw', v).onclick = () => formModal({ title: 'Changer mon mot de passe', fields: [{ name: 'current', label: 'Mot de passe actuel', type: 'password', required: true, autocomplete: 'current-password' }, { name: 'next', label: 'Nouveau mot de passe (10 caractères min.)', type: 'password', required: true, autocomplete: 'new-password' }], onSubmit: async (vals) => { const r = await api('POST', 'me/password', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); toast('Mot de passe changé'); } });
+  $('#out', v).onclick = () => logout();
+  const mfaBox = document.createElement('div'); mfaBox.className = 'card section';
+  mfaBox.innerHTML = `<h2>${ICON.shield} Double authentification</h2><p class="muted small">${S.me.mfa ? 'Active : un code à 6 chiffres est demandé à chaque connexion.' : 'Non active. Recommandé pour les comptes administrateur et chef d\'équipe.'}</p><button class="btn ${S.me.mfa ? '' : 'primary'}" id="mfa-btn">${S.me.mfa ? 'Désactiver' : 'Activer'}</button>`;
+  v.appendChild(mfaBox);
+  $('#mfa-btn', v).onclick = async () => {
+    try {
+      if (S.me.mfa) return formModal({ title: 'Désactiver la double authentification', fields: [{ name: 'password', label: 'Mot de passe', type: 'password', required: true }, { name: 'code', label: 'Code actuel (6 chiffres)', required: true }], onSubmit: async (vals) => { const r = await api('POST', 'me/mfa/disable', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); S.me.mfa = false; toast('Double authentification désactivée'); render(); } });
+      const r = await api('POST', 'me/mfa/setup');
+      modal(`<h2>Activer la double authentification</h2><p class="small">Scannez ce QR code avec une application d'authentification (Google Authenticator, Microsoft Authenticator, Aegis…), ou saisissez la clé : <b>${esc(r.secret)}</b></p><div style="max-width:220px;margin:auto">${qrSVG(r.uri, 4)}</div><form id="mfa-form"><label class="f">Code à 6 chiffres<input name="code" inputmode="numeric" maxlength="6" required></label><p class="err" data-err></p><div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Activer</button></div></form>`, (root, close) => { $('#mfa-form', root).onsubmit = async (e) => { e.preventDefault(); try { await api('POST', 'me/mfa/enable', { code: e.target.code.value.trim() }); S.me.mfa = true; toast('Double authentification activée'); close(); render(); } catch (er) { $('[data-err]', root).textContent = er.message; } }; });
+    } catch (e) { toast(e.message); }
+  };
+};
+ROUTES.plus = async (v) => {
+  const DESCR = { '#/pointage': 'Saisir et valider les heures', '#/materiel': 'Équipements et interventions', '#/techniciens': 'Fiches, habilitations, rôles', '#/absences': 'Congés, arrêts, disponibilité', '#/rapports': 'Synthèses et exports', '#/alertes': 'Habilitations et retards', '#/journal': "Historique des actions", '#/reglages': 'Entreprise, données, sauvegardes', '#/scanner': 'Identifier un équipement', '#/planning': 'Affectations de la semaine', '#/chantiers': 'Tous les chantiers', '#/vehicules': 'Flotte, affectations, contrôles', '#/habilitations': 'Matrice électrique et nucléaire', '#/temps': 'Heures par mois, site et chantier', '#/sites': 'Tous les sites et leurs indicateurs', '#/documents': 'Bibliothèque technique et sécurité', '#/courriers': 'Envois, réceptions et accusés', '#/maintenance': 'Maintenances, contrôles, signalements' };
+  const items = navItems().filter(([href]) => !['#/', '#/chantiers', '#/planning', '#/scanner'].includes(href));
+  v.innerHTML = `<div class="head"><h1>Plus</h1><span class="muted small">${esc(S.me.name)} · ${esc(ROLE_LABEL[S.me.role])}</span></div>
+  <div class="grid g2">
+    <div class="card"><h2>${ICON.menu} Toutes les sections</h2>
+      <div class="tiles" style="margin-top:.8rem">${items.map(([href, ic, lab]) => `<a href="${href}">${ICON[ic]}<span>${esc(lab)}</span>${DESCR[href] ? `<span class="muted small" style="font-weight:500">${esc(DESCR[href])}</span>` : ''}</a>`).join('')}</div>
+    </div>
+    <div class="card"><h2>${ICON.user} Mon compte</h2>
+      <div class="list" style="margin-top:.5rem">
+        <a class="item" href="#/profil" style="text-decoration:none;color:inherit"><span><b>${esc(S.me.name)}</b><br><span class="muted small">${esc(ROLE_LABEL[S.me.role])}</span></span><span class="pill">Profil</span></a>
+        <div class="item"><span><b>Version</b><br><span class="muted small">Application de gestion MIMOUNI</span></span></div>
+        <div class="item"><span><b>Connexion</b><br><span class="muted small" data-net-label>En ligne</span></span><span class="dot" data-net-dot></span></div>
+      </div>
+      <button class="btn bigbtn" id="plus-logout" style="margin-top:1rem">${ICON.logout} Se déconnecter</button>
+    </div>
+  </div>`;
+  const b = $('#plus-logout'); if (b) b.onclick = () => logout();
+  paintStatus();
+};
+
+// ---------------- RGPD et outils DPO ----------------
+const rgpdDate = (d) => (d ? fmtD(d) : '–');
+ROUTES.rgpd = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>Le registre RGPD est réservé à l\'administrateur / DPO.</p></div>'; return; }
+  let treatments = [], requests = [], settings = { dpo: {}, processors: [] };
+  try {
+    [treatments, requests, settings] = await Promise.all([
+      api('GET', 'rgpd/treatments'), api('GET', 'rgpd/requests'), api('GET', 'rgpd/settings'),
+    ]);
+  } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+
+  const today = todayISO();
+  const warnsOf = (t) => {
+    const w = [];
+    if (!t.reviewAt) w.push('Revue non planifiée');
+    else if (t.reviewAt < today) w.push('Revue en retard');
+    if (t.risk === 'Élevé' && !t.aipd) w.push('AIPD à réaliser');
+    if (/hors\s*ue|etats?-unis|usa|inde|chine/i.test(t.transfers || '')) w.push('Transfert hors UE');
+    if (!t.owner) w.push('Responsable non désigné');
+    return w;
+  };
+  const lateReq = (r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status) && r.dueAt && r.dueAt < today;
+  const openReq = requests.filter((r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status));
+  const warnList = treatments.map((t) => ({ t, w: warnsOf(t) })).filter((x) => x.w.length);
+  const dpo = settings.dpo || {};
+  const processors = settings.processors || [];
+
+  v.innerHTML = `<div class="head">
+    <div><h1>Registre RGPD &amp; outils DPO <span class="muted small">(${treatments.length} traitements · ${requests.length} demandes)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Registre des activités de traitement (article 30), demandes d'exercice de droits et suivi des sous-traitants. Registre interne : à faire valider par votre conseil juridique.</p></div>
+    <div class="row"><button class="btn" id="rgpd-export">${ICON.doc} Export du registre</button><button class="btn primary" id="rgpd-new">${ICON.plus} Nouveau traitement</button></div>
+  </div>
+  <div class="grid g4 section">
+    ${kpi(treatments.filter((t) => t.status === 'Actif').length, 'Traitements actifs', '', '', { icon: 'shield', sub: `${processors.length} sous-traitants déclarés` })}
+    ${kpi(warnList.length, 'Points de vigilance', warnList.length ? 'warn' : 'ok', '', { icon: 'alert', sub: 'Revues, AIPD, transferts' })}
+    ${kpi(openReq.length, 'Demandes en cours', openReq.length ? 'warn' : 'ok', '', { icon: 'users', sub: 'Délai de réponse : 1 mois' })}
+    ${kpi(openReq.filter(lateReq).length, 'Demandes en retard', openReq.some(lateReq) ? 'red' : 'ok', '', { icon: 'clock', sub: 'Échéance dépassée' })}
+  </div>
+
+  <div class="card section">
+    <div class="head"><h2>${ICON.shield} Registre des traitements</h2><span class="muted small">Un traitement est archivé, jamais supprimé.</span></div>
+    <div class="table-wrap"><table data-sort><thead><tr><th>Traitement</th><th>Base légale</th><th>Personnes</th><th>Conservation</th><th>Risque</th><th>Revue</th><th>Statut</th><th>Vigilance</th><th data-nosort></th></tr></thead><tbody>
+    ${treatments.map((t) => `<tr>
+      <td><b>${esc(t.name)}</b><br><span class="muted small">${esc(t.purpose).slice(0, 90)}</span></td>
+      <td class="small">${esc(t.base || '–')}</td>
+      <td class="small">${esc(t.subjects || '–')}</td>
+      <td class="small">${esc(t.retention || '–')}</td>
+      <td>${`<span class="pill ${t.risk === 'Élevé' ? 'red' : t.risk === 'Moyen' ? 'orange' : 'green'}">${esc(t.risk || 'Faible')}</span>`}</td>
+      <td class="small">${rgpdDate(t.reviewAt)}${t.reviewAt && t.reviewAt < today ? ' <span class="pill red">retard</span>' : ''}</td>
+      <td>${`<span class="pill ${t.status === 'Actif' ? 'green' : t.status === 'À réviser' ? 'orange' : ''}">${esc(t.status)}</span>`}</td>
+      <td class="small">${warnsOf(t).map((w) => `<span class="pill orange">${esc(w)}</span>`).join(' ') || '<span class="pill green">À jour</span>'}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-rgpd-edit="${esc(t.id)}">Ouvrir</button><button class="btn sm" data-rgpd-review="${esc(t.id)}">Revue</button></div></td>
+    </tr>`).join('') || `<tr><td colspan="9"><div class="empty">Aucun traitement au registre. Commencez par les plus évidents : paie, pointage, habilitations, dosage, vidéosurveillance.</div></td></tr>`}
+    </tbody></table></div>
+  </div>
+
+  <div class="grid g23 section">
+    <div class="card">
+      <div class="head"><h2>${ICON.users} Demandes d'exercice de droits</h2><button class="btn primary sm" id="rgpd-req-new">+ Enregistrer une demande</button></div>
+      <div class="table-wrap"><table data-sort><thead><tr><th>Reçue</th><th>Type</th><th>Personne</th><th>Échéance</th><th>Statut</th><th>Décision</th><th data-nosort></th></tr></thead><tbody>
+      ${requests.map((r) => `<tr>
+        <td class="small">${rgpdDate(r.receivedAt)}</td><td><b>${esc(r.type)}</b></td><td class="small">${esc(r.person)}${r.personRef ? `<br><span class="muted small">${esc(r.personRef)}</span>` : ''}</td>
+        <td class="small">${rgpdDate(r.dueAt)}${lateReq(r) ? ' <span class="pill red">en retard</span>' : (!['Traitée', 'Refusée', 'Clôturée'].includes(r.status) ? (r.dueAt ? ' <span class="pill orange">J-' + daysUntil(r.dueAt) + '</span>' : ' <span class="pill orange">Échéance à définir</span>') : '')}</td>
+        <td>${`<span class="pill ${['Traitée', 'Clôturée'].includes(r.status) ? 'green' : r.status === 'Refusée' ? 'red' : 'orange'}">${esc(r.status)}</span>`}</td>
+        <td class="small">${esc(r.decision || '–')}</td>
+        <td><button class="btn sm" data-rgpd-req="${esc(r.id)}">Traiter</button></td>
+      </tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucune demande enregistrée.</div></td></tr>`}
+      </tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>${ICON.user} Délégué à la protection des données</h2>
+      <table style="margin-top:.5rem"><tr><th>DPO</th><td>${dpo.name ? esc(dpo.name) : '<span class="muted">Non désigné</span>'}</td></tr>
+      <tr><th>Contact</th><td>${dpo.email ? esc(dpo.email) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Relais interne</th><td>${dpo.delegateName ? esc(dpo.delegateName) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Autorité de contrôle</th><td>${esc(dpo.supervisoryAuthority || 'CNIL')}</td></tr></table>
+      <button class="btn" id="rgpd-dpo" style="margin-top:.6rem">Modifier les coordonnées et sous-traitants</button>
+      <p class="muted small" style="margin-top:.6rem">Sous-traitants (article 28) : ${processors.length ? processors.map((p) => esc(p.name) + (p.country ? ' (' + esc(p.country) + ')' : '')).join(' · ') : '<span class="muted">aucun déclaré</span>'}</p>
+    </div>
+  </div>`;
+
+  const tOpen = (t) => formModal({
+    title: t ? 'Traitement : ' + t.name : 'Nouveau traitement',
+    intro: '<p class="muted small">Renseignez la finalité, la base légale, les données et la durée de conservation. Une AIPD est nécessaire pour les traitements à risque élevé.</p>',
+    fields: [
+      { name: 'name', label: 'Nom du traitement', required: true, value: t?.name, placeholder: 'Paie et gestion du personnel' },
+      { name: 'purpose', label: 'Finalité (pourquoi ces données ?)', type: 'textarea', required: true, value: t?.purpose },
+      { name: 'base', label: 'Base légale', type: 'select', options: ['Contrat de travail', 'Obligation légale', 'Intérêt légitime', 'Consentement', 'Mission d\'intérêt public', 'Exécution d\'un contrat'], value: t?.base || 'Obligation légale' },
+      { name: 'subjects', label: 'Personnes concernées', value: t?.subjects, placeholder: 'Salariés, intérimaires, sous-traitants' },
+      { name: 'categories', label: 'Catégories de données', type: 'textarea', value: t?.categories, placeholder: 'Identité, coordonnées, contrat, pointage, habilitations' },
+      { name: 'recipients', label: 'Destinataires internes / externes', value: t?.recipients },
+      { name: 'processors', label: 'Sous-traitants (noms)', value: t?.processors, placeholder: 'Hébergeur, cabinet comptable' },
+      { name: 'retention', label: 'Durée de conservation', required: true, value: t?.retention, placeholder: '5 ans après la fin du contrat' },
+      { name: 'security', label: 'Mesures de sécurité', type: 'textarea', value: t?.security, placeholder: 'Comptes nominatifs, droits par rôle, journalisation, sauvegardes, chiffrement en transit' },
+      { name: 'transfers', label: 'Transferts hors Union européenne', value: t?.transfers },
+      { name: 'risk', label: 'Niveau de risque', type: 'select', options: ['Faible', 'Moyen', 'Élevé'], value: t?.risk || 'Faible' },
+      { name: 'aipd', label: 'Analyse d\'impact (AIPD) réalisée', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: t?.aipd ? '1' : '0' },
+      { name: 'owner', label: 'Responsable du traitement / DPO', value: t?.owner },
+      { name: 'reviewAt', label: 'Prochaine revue', type: 'date', value: t?.reviewAt },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Actif', 'À réviser', 'Archivé'], value: t?.status || 'Actif' },
+    ],
+    submitLabel: t ? 'Enregistrer' : 'Créer le traitement',
+    onSubmit: async (vals) => {
+      if (t) await api('PUT', 'rgpd/treatments/' + t.id, vals);
+      else await api('POST', 'rgpd/treatments', vals);
+      toast(t ? 'Traitement mis à jour' : 'Traitement ajouté au registre');
+      await render();
+    },
+  });
+  const rOpen = (r) => formModal({
+    title: r ? 'Demande de ' + r.type + ' – ' + r.person : 'Enregistrer une demande de droits',
+    intro: '<p class="muted small">Toute demande doit être traitée dans un délai d\'un mois. La décision et sa justification sont conservées.</p>',
+    fields: [
+      { name: 'type', label: 'Type de demande', type: 'select', options: ['Accès', 'Rectification', 'Effacement', 'Limitation', 'Opposition', 'Portabilité'], value: r?.type || 'Accès' },
+      { name: 'person', label: 'Personne concernée (nom ou référence)', required: true, value: r?.person },
+      { name: 'personRef', label: 'Référence interne (identifiant, fiche)', value: r?.personRef },
+      { name: 'channel', label: 'Reçue par', type: 'select', options: ['Email', 'Courrier', 'Téléphone', 'Sur place', 'Formulaire'], value: r?.channel || 'Email' },
+      { name: 'receivedAt', label: 'Date de réception', type: 'date', value: r?.receivedAt || todayISO() },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Reçue', 'En cours', 'Traitée', 'Refusée', 'Clôturée'], value: r?.status || 'Reçue' },
+      { name: 'decision', label: 'Décision / réponse apportée', type: 'textarea', value: r?.decision },
+      { name: 'proof', label: 'Preuve (référence du courrier, capture, export)', value: r?.proof },
+      { name: 'notes', label: 'Notes internes', type: 'textarea', value: r?.notes },
+    ],
+    submitLabel: r ? 'Mettre à jour' : 'Enregistrer la demande',
+    onSubmit: async (vals) => {
+      if (r) await api('PUT', 'rgpd/requests/' + r.id, vals);
+      else await api('POST', 'rgpd/requests', vals);
+      toast(r ? 'Demande mise à jour' : 'Demande enregistrée');
+      await render();
+    },
+  });
+
+  const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
+  $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
+  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
+    b.disabled = true;
+    try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
+    catch (err) { toast(err.message || 'Revue impossible'); b.disabled = false; }
+  }));
+  const nq = $('#rgpd-req-new', v); if (nq) nq.onclick = () => rOpen(null);
+  $$('[data-rgpd-req]', v).forEach((b) => (b.onclick = () => { const r = requests.find((x) => x.id === b.dataset.rgpdReq); if (r) rOpen(r); }));
+  $('#rgpd-dpo', v).onclick = () => {
+    const box = document.createElement('div');
+    box.innerHTML = (processors.length ? processors : [{ name: '', purpose: '', country: '', guarantee: '' }]).map((p, i) => `<div class="proc" data-i="${i}" style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.5rem">
+      <input class="inp" data-p="name" placeholder="Nom du sous-traitant" value="${esc(p.name || '')}">
+      <input class="inp" data-p="purpose" placeholder="Prestation" value="${esc(p.purpose || '')}">
+      <input class="inp" data-p="country" placeholder="Pays d'hébergement" value="${esc(p.country || '')}">
+      <input class="inp" data-p="guarantee" placeholder="Garanties (contrat, clauses types)" value="${esc(p.guarantee || '')}">
+    </div>`).join('');
+    modal(`<h2>DPO et sous-traitants</h2><form id="dpo-form">
+      <label class="f">Nom du DPO<input name="name" value="${esc(dpo.name || '')}"></label>
+      <label class="f">Email du DPO<input name="email" type="email" value="${esc(dpo.email || '')}"></label>
+      <label class="f">Téléphone<input name="phone" value="${esc(dpo.phone || '')}"></label>
+      <label class="f">Adresse<input name="address" value="${esc(dpo.address || '')}"></label>
+      <label class="f">Relais interne (nom)<input name="delegateName" value="${esc(dpo.delegateName || '')}"></label>
+      <label class="f">Email du relais<input name="delegateEmail" type="email" value="${esc(dpo.delegateEmail || '')}"></label>
+      <label class="f">Autorité de contrôle<input name="supervisoryAuthority" value="${esc(dpo.supervisoryAuthority || 'CNIL')}"></label>
+      <label class="f">Lien vers le registre publié (facultatif)<input name="registryUrl" value="${esc(dpo.registryUrl || '')}"></label>
+      <div class="f"><b class="small">Sous-traitants (article 28)</b>${box.innerHTML}</div>
+      <p class="small muted">Un sous-traitant doit offrir des garanties suffisantes : contrat écrit, sécurité, confidentialité, assistance et restitution/suppression des données.</p>
+      <p class="err" data-err></p>
+      <div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
+    </form>`, (root, close) => {
+      $('#dpo-form', root).onsubmit = async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const dpoNext = {}; ['name', 'email', 'phone', 'address', 'delegateName', 'delegateEmail', 'supervisoryAuthority', 'registryUrl'].forEach((k) => { dpoNext[k] = f.elements[k].value.trim(); });
+        const list = $$('.proc', f).map((row) => { const o = {}; $$('[data-p]', row).forEach((i) => { o[i.dataset.p] = i.value.trim(); }); return o; }).filter((p) => p.name);
+        const submit = f.querySelector('[type=submit]'); if (submit) submit.disabled = true;
+        try { await api('PUT', 'rgpd/settings', { dpo: dpoNext, processors: list }); toast('Coordonnées DPO enregistrées'); close(); render(); }
+        catch (err) { $('[data-err]', root).textContent = err.message; if (submit) submit.disabled = false; }
+      };
+    });
+  };
+  $('#rgpd-export', v).onclick = async () => {
+    const btn = $('#rgpd-export', v); btn.disabled = true;
+    try {
+    const data = await api('GET', 'rgpd/export');
+    download('registre-rgpd-' + todayISO() + '.json', new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const rows = [['Traitement', 'Finalité', 'Base légale', 'Personnes', 'Données', 'Destinataires', 'Sous-traitants', 'Conservation', 'Sécurité', 'Transferts', 'Risque', 'AIPD', 'Responsable', 'Revue', 'Statut']];
+    treatments.forEach((t) => rows.push([t.name, t.purpose, t.base, t.subjects, t.categories, t.recipients, t.processors, t.retention, t.security, t.transfers, t.risk, t.aipd ? 'Oui' : 'Non', t.owner, t.reviewAt, t.status]));
+    download('registre-traitements-' + todayISO() + '.csv', new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast('Registre exporté (JSON et CSV)');
+    } catch (err) { toast(err.message || 'Export impossible'); } finally { btn.disabled = false; }
+  };
+  sortableTables(v);
+};
+
+// ---------------- Délégation d'accès par lien ----------------
+ROUTES.partages = async (v) => {
+  if (isTech()) { v.innerHTML = '<div class="card"><p>Les liens de délégation sont réservés à l\'encadrement.</p></div>'; return; }
+  let shares = [];
+  try { shares = await api('GET', 'shares'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const today = todayISO();
+  const state = (s) => s.revokedAt ? 'Révoqué' : (s.expiresAt && s.expiresAt < today ? 'Expiré' : (s.maxUses && s.uses >= s.maxUses ? 'Épuisé' : 'Actif'));
+  const active = shares.filter((s) => state(s) === 'Actif').length;
+  v.innerHTML = `<div class="head"><div><h1>Délégation d'accès par lien</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Un lien donne accès à une seule fiche, en lecture seule, avec une durée et un nombre d'ouvertures limités. Aucun compte n'est créé et le lien se révoque à tout moment.</p></div>
+    <button class="btn primary" id="share-new">${ICON.plus} Créer un lien</button></div>
+  <div class="grid g4 section">
+    ${kpi(shares.length, 'Liens créés', '', '', { icon: 'send', sub: 'Toutes périodes' })}
+    ${kpi(active, 'Liens actifs', active ? 'ok' : '', '', { icon: 'check', sub: 'Utilisables maintenant' })}
+    ${kpi(shares.reduce((n, s) => n + (s.uses || 0), 0), 'Ouvertures', '', '', { icon: 'activity', sub: 'Consultations par lien' })}
+    ${kpi(shares.filter((s) => s.revokedAt).length, 'Révoqués', '', '', { icon: 'shield', sub: 'Accès coupés' })}
+  </div>
+  <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Fiche</th><th>Destinataire</th><th>Créé le</th><th>Expire le</th><th>Ouvertures</th><th>État</th><th data-nosort></th></tr></thead><tbody>
+  ${shares.map((s) => `<tr><td><b>${esc(s.label)}</b><br><span class="muted small">${esc(s.resource)} · ${esc(s.resourceId)}</span></td>
+    <td class="small">${esc(s.recipient || '–')}${s.note ? `<br><span class="muted small">${esc(s.note)}</span>` : ''}</td>
+    <td class="small">${fmtDT(s.createdAt)}</td><td class="small">${rgpdDate(s.expiresAt)}</td>
+    <td class="small">${s.uses || 0} / ${s.maxUses || '∞'}</td>
+    <td>${`<span class="pill ${state(s) === 'Actif' ? 'green' : state(s) === 'Révoqué' ? 'red' : 'orange'}">${state(s)}</span>`}</td>
+    <td><div class="row" style="gap:.3rem"><button class="btn sm" data-copy="${esc(s.token)}">Copier</button><button class="btn sm" data-open="${esc(s.token)}">Ouvrir</button>${!s.revokedAt ? `<button class="btn sm" data-revoke="${esc(s.token)}">Révoquer</button>` : ''}</div></td></tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucun lien. Créez-en un pour transmettre une fiche à un client, un exploitant ou un contrôleur sans lui donner de compte.</div></td></tr>`}
+  </tbody></table></div></div>`;
+
+  const linkOf = (t) => location.origin + '/partage?t=' + encodeURIComponent(t);
+  const copy = async (t) => {
+    const url = linkOf(t);
+    try { await navigator.clipboard.writeText(url); toast('Lien copié : ' + url, 6000); }
+    catch { modal(`<h2>Lien de délégation</h2><p class="small">Copiez ce lien et transmettez-le au destinataire :</p><input class="inp" value="${esc(url)}" readonly onclick="this.select()">`); }
+  };
+  const newShare = async () => {
+    let equipment = [], chantiers = [], documents = [];
+    try {
+      [equipment, chantiers, documents] = await Promise.all([
+        api('GET', 'equipment').catch(() => DF().equipment || []),
+        Promise.resolve(DF().chantiers || []),
+        Promise.resolve(DF().documents || []),
+      ]);
+    } catch { /* */ }
+    const options = [
+      ...((chantiers || []).map((c) => ['chantier:' + c.id, 'Chantier — ' + c.name])),
+      ...((equipment || []).map((e) => ['equipement:' + e.id, 'Équipement — ' + e.name + ' (' + e.id + ')'])),
+      ...((documents || []).map((d) => ['document:' + d.id, 'Document — ' + d.title + (d.ref ? ' (' + d.ref + ')' : '')])),
+    ];
+    if (!options.length) { toast('Aucune fiche disponible à partager. Ajoutez d’abord un chantier, un équipement ou un document.'); return; }
+    formModal({
+      title: 'Créer un lien de délégation',
+      intro: '<p class="muted small">Le destinataire voit uniquement la fiche choisie, sans données personnelles sensibles ni montants. Le lien expire et se révoque.</p>',
+      fields: [
+        { name: 'fiche', label: 'Fiche à partager', type: 'select', options, required: true },
+        { name: 'recipient', label: 'Destinataire (nom / organisme)', value: '', placeholder: 'Client, exploitant réseau, contrôleur…' },
+        { name: 'days', label: 'Durée de validité (jours)', type: 'number', min: 1, max: 365, value: 7 },
+        { name: 'maxUses', label: 'Nombre maximum d\'ouvertures', type: 'number', min: 1, max: 500, value: 25 },
+        { name: 'note', label: 'Message pour le destinataire', type: 'textarea' },
+      ],
+      submitLabel: 'Créer le lien',
+      onSubmit: async (vals) => {
+        const [resource, resourceId] = String(vals.fiche).split(':');
+        const r = await api('POST', 'shares', { resource, resourceId, recipient: vals.recipient, days: vals.days, maxUses: vals.maxUses, note: vals.note });
+        await copy(r.token); render();
+      },
+    });
+  };
+  $('#share-new', v).onclick = newShare;
+  $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
+  $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
+  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
+    b.disabled = true;
+    try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
+    catch (err) { toast(err.message || 'Révocation impossible'); b.disabled = false; }
+  }));
+  sortableTables(v);
+};
+
+// ---------------- Stockage et synchronisation ----------------
+ROUTES.stockage = async (v) => {
+  let est = null;
+  try { est = await navigator.storage.estimate(); } catch { est = null; }
+  let cachesCount = 0, cacheBytes = 0;
+  try {
+    const names = await caches.keys();
+    cachesCount = names.length;
+    for (const n of names) { const c = await caches.open(n); const keys = await c.keys(); cacheBytes += keys.length; }
+  } catch { /* */ }
+  let server = null;
+  if (isAdmin()) { try { server = await api('GET', 'stats/storage'); } catch { server = null; } }
+  const mb = (b) => b == null ? '–' : (b > 1048576 ? (b / 1048576).toFixed(1) + ' Mo' : Math.round(b / 1024) + ' Ko');
+  const used = est ? est.usage : null, quota = est ? est.quota : null;
+  const pct = used && quota ? Math.min(100, (used / quota) * 100) : 0;
+  const queue = S.queue || [];
+  const last = S.lastSync ? fmtDT(S.lastSync) : '–';
+  const top = server ? Object.entries(server.collections || {}).sort((a, b) => (b[1]?.bytes || 0) - (a[1]?.bytes || 0)).slice(0, 8) : [];
+  v.innerHTML = `<div class="head"><div><h1>Stockage et synchronisation</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Ce que l'appareil garde hors ligne, ce qui attend l'envoi et ce que le serveur contient réellement.</p></div>
+    <button class="btn primary" id="sync-now">${ICON.activity} Synchroniser maintenant</button></div>
+  <div class="grid g4 section">
+    ${kpi(mb(used), 'Données locales', pct > 85 ? 'warn' : '', '', { icon: 'box', sub: quota ? 'sur ' + mb(quota) + ' disponibles' : 'estimation indisponible' })}
+    ${kpi(queue.length, 'En attente d\'envoi', queue.length ? 'warn' : 'ok', '', { icon: 'clock', sub: queue.length ? 'Hors ligne ou non confirmé' : 'Tout est envoyé' })}
+    ${kpi((S.rejected || []).length, 'Envois refusés', (S.rejected || []).length ? 'red' : 'ok', '#/envois', { icon: 'alert', sub: 'À vérifier un par un' })}
+    ${kpi(server ? server.totalRecords : '–', 'Fiches sur le serveur', '', '', { icon: 'globe', sub: server ? mb(server.totalBytes) + ' de données' : 'Réservé à l\'administrateur' })}
+  </div>
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.box} Espace de l'appareil</h2>
+      <p class="muted small" style="margin:-.3rem 0 .9rem">Cache de l'application, copies hors ligne et file d'attente.</p>
+      <div class="bar" style="height:10px;background:#E8EEF7;border-radius:99px;overflow:hidden"><div style="height:100%;width:${pct.toFixed(1)}%;background:${pct > 85 ? '#E11D48' : '#2563EB'}"></div></div>
+      <p class="small" style="margin:.5rem 0 0">${used != null ? mb(used) + ' utilisés (' + pct.toFixed(1) + ' % du quota)' : 'Le navigateur ne fournit pas d\'estimation.'}</p>
+      <table style="margin-top:.8rem"><tr><th>Dernière synchronisation</th><td>${esc(last)}</td></tr>
+      <tr><th>File d'attente</th><td>${queue.length} action${queue.length > 1 ? 's' : ''}</td></tr>
+      <tr><th>Envois refusés</th><td>${(S.rejected || []).length}</td></tr>
+      <tr><th>Cache service worker</th><td>${cachesCount} espace${cachesCount > 1 ? 's' : ''} · ${cacheBytes} ressources</td></tr>
+      <tr><th>Mode</th><td>${navigator.onLine ? 'En ligne' : 'Hors ligne'}</td></tr></table>
+      <div class="row" style="margin-top:.8rem"><button class="btn" id="queue-detail">Voir la file d'attente</button><button class="btn" id="clear-local">Vider la copie locale</button></div>
+      <p class="muted small" style="margin-top:.6rem">La copie locale sert uniquement au hors ligne. La vider ne supprime aucune donnée du serveur ; reconnectez-vous pour la reconstituer.</p>
+    </div>
+    <div class="card"><h2>${ICON.globe} Volumétrie serveur</h2>
+      ${server ? `<p class="muted small" style="margin:-.3rem 0 .9rem">Mesurée le ${fmtDT(server.checkedAt)} : ${server.totalRecords} fiches, ${mb(server.totalBytes)}, ${server.historyEntries} entrées d'historique, ${server.photos} photos, ${server.backups} sauvegardes.</p>
+      <div class="list">${top.map(([c, x]) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(c)}</b><br><span class="muted small">${x.count} fiche${x.count > 1 ? 's' : ''}</span></span><span class="small">${mb(x.bytes)}</span></div>`).join('')}</div>
+      <p class="muted small">Les photos et l'historique sont stockés séparément, une clé par élément.</p>` : `<div class="empty">${ICON.shield}Les volumes détaillés sont visibles par l'administrateur.</div>`}
+    </div>
+  </div>`;
+  $('#sync-now', v).onclick = async () => {
+    if (!navigator.onLine) return toast('Hors ligne : la synchronisation reprendra à la reconnexion.');
+    const btn = $('#sync-now', v); btn.disabled = true;
+    try { await sendQueue(); await refresh(); toast('Synchronisation effectuée'); }
+    catch (err) { toast(err.message || 'Synchronisation impossible'); }
+    finally { btn.disabled = false; }
+  };
+  $('#clear-local', v).onclick = async () => {
+    if (!(await confirmBox('Vider la copie locale (cache de l\'appareil) ? Aucune donnée du serveur n\'est supprimée. Les actions en attente seront perdues : vérifiez qu\'il n\'y en a pas.', 'Vider la copie locale'))) return;
+    if ((S.queue || []).length) return toast('Des actions sont encore en attente : envoyez-les avant de vider.');
+    try {
+      await idb.clear();
+      try { const names = await caches.keys(); await Promise.all(names.map((n) => caches.delete(n))); } catch { /* Cache API indisponible */ }
+      toast('Copie locale vidée'); await refresh();
+    } catch (err) { toast(err.message || 'Impossible de vider la copie locale'); }
+  };
+  const qd = $('#queue-detail', v); if (qd) qd.onclick = () => modal(`<h2>File d'attente</h2>${queue.length ? `<div class="list">${queue.map((q) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(q.label || q.path)}</b><br><span class="muted small">${esc(q.method)} ${esc(q.path)} · ${fmtDT(q.at)}</span></span></div>`).join('')}</div>` : '<p class="muted">Aucune action en attente.</p>'}<div class="actions"><button class="btn" data-close>Fermer</button></div>`);
+  paintStatus();
+};
+
+// ---------------- Notifications email (carte des réglages) ----------------
+async function mountNotifCard(slot) {
+  let data = null;
+  try { data = await api('GET', 'notifications'); } catch (e) { slot.innerHTML = `<h2>${ICON.bell} Notifications email</h2><p class="err">${esc(e.message)}</p>`; return; }
+  const s = data.settings;
+  const last = (data.outbox || [])[0];
+  const stPill = (st) => `<span class="pill ${st === 'envoyé' ? 'green' : st === 'échec' ? 'red' : 'orange'}">${esc(st || '–')}</span>`;
+  slot.innerHTML = `<div class="head"><h2>${ICON.bell} Notifications email</h2>${stPill(data.configured ? (s.enabled ? 'activé' : 'prêt') : 'clé absente')}</div>
+    <p class="muted small">Synthèse quotidienne des alertes (habilitations, documents, maintenances, courriers, stocks, sauvegardes) envoyée aux destinataires choisis.</p>
+    <table><tr><th>État</th><td>${s.enabled ? '<span class="pill green">Activé</span>' : '<span class="pill">Désactivé</span>'} ${data.configured ? '' : '<span class="pill orange">RESEND_API_KEY absente : les messages sont enregistrés mais pas envoyés</span>'}</td></tr>
+    <tr><th>Destinataires</th><td>${s.recipients.length ? s.recipients.map(esc).join('<br>') : '<span class="muted">Aucun</span>'}</td></tr>
+    <tr><th>Expéditeur</th><td class="small">${esc(s.from || '–')}</td></tr>
+    <tr><th>Dernière synthèse</th><td class="small">${s.lastSentAt ? fmtDT(s.lastSentAt) + ' · ' + esc(s.lastStatus || '') : '–'}</td></tr></table>
+    <div class="row" style="margin-top:.6rem"><button class="btn" id="notif-conf">Configurer</button><button class="btn" id="notif-test">Envoyer un test</button><button class="btn dark" id="notif-digest">Envoyer la synthèse</button></div>
+    ${last ? `<p class="muted small" style="margin-top:.6rem">Dernier message : ${esc(last.subject)} — ${stPill(last.status)}${last.error ? ' · ' + esc(last.error) : ''}</p>` : ''}`;
+  $('#notif-conf', slot).onclick = () => formModal({
+    title: 'Notifications email',
+    intro: '<p class="muted small">L\'envoi utilise Resend. Sans clé API, rien n\'est envoyé : la synthèse reste consultable dans la boîte d\'envoi.</p>',
+    fields: [
+      { name: 'enabled', label: 'Synthèse quotidienne', type: 'select', options: [['0', 'Désactivée'], ['1', 'Activée']], value: s.enabled ? '1' : '0' },
+      { name: 'from', label: 'Expéditeur', value: s.from, placeholder: 'MIMOUNI Gestion <gestion@votre-domaine.fr>' },
+      { name: 'recipients', label: 'Destinataires (séparés par des virgules)', type: 'textarea', value: (s.recipients || []).join(', ') },
+      { name: 'hHab', label: 'Habilitations : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.habilitations },
+      { name: 'hDoc', label: 'Documents : prévenir X jours avant la revue', type: 'number', min: 0, max: 365, value: s.horizon.documents },
+      { name: 'hMnt', label: 'Maintenances : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.maintenances },
+      { name: 'aHab', label: 'Inclure les habilitations', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.habilitations ? '1' : '0' },
+      { name: 'aDoc', label: 'Inclure la documentation', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.documents ? '1' : '0' },
+      { name: 'aMnt', label: 'Inclure les maintenances', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.maintenances ? '1' : '0' },
+      { name: 'aFlow', label: 'Inclure les courriers', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.courriers ? '1' : '0' },
+      { name: 'aStock', label: 'Inclure les stocks', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.stocks ? '1' : '0' },
+      { name: 'aBackup', label: 'Inclure les sauvegardes', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.sauvegardes ? '1' : '0' },
+    ],
+    submitLabel: 'Enregistrer',
+    onSubmit: async (vals) => {
+      await api('PUT', 'notifications', {
+        enabled: vals.enabled === '1', from: vals.from, recipients: vals.recipients,
+        horizon: { habilitations: Number(vals.hHab), documents: Number(vals.hDoc), maintenances: Number(vals.hMnt) },
+        alerts: { habilitations: vals.aHab === '1', documents: vals.aDoc === '1', maintenances: vals.aMnt === '1', courriers: vals.aFlow === '1', stocks: vals.aStock === '1', sauvegardes: vals.aBackup === '1' },
+      });
+      toast('Réglages de notifications enregistrés'); mountNotifCard(slot);
+    },
+  });
+  $('#notif-test', slot).onclick = async () => {
+    const btn = $('#notif-test', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/test', {});
+      toast(r.status === 'envoyé' ? 'Message de test envoyé à ' + r.to : 'Test non envoyé : ' + (r.error || r.status), 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi du test impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+  $('#notif-digest', slot).onclick = async () => {
+    const btn = $('#notif-digest', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/digest', {});
+      toast('Synthèse : ' + (r.status || '') + ' — ' + (r.total ?? 0) + ' point(s)', 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi de la synthèse impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+}
+
+// ---------------- Page publique d'un lien de délégation ----------------
+async function tryPublicShare() {
+  if (!/^\/partage\/?$/.test(location.pathname)) return false;
+  const app = $('#app');
+  const token = new URLSearchParams(location.search).get('t') || '';
+  const shell = (html) => { app.innerHTML = `<div style="max-width:900px;margin:0 auto;padding:1.2rem">${html}</div>`; };
+  if (!token) { shell(`<div class="card"><h1>Lien incomplet</h1><p>Ce lien ne contient pas de jeton. Demandez un nouveau lien à votre interlocuteur.</p></div>`); return true; }
+  shell('<div class="card"><p>Chargement de la fiche…</p></div>');
+  try {
+    const r = await fetch('/api/public/share/' + encodeURIComponent(token));
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Lien indisponible.');
+    const p = d.payload || {};
+    const fields = (p.fields || []).map(([l, v]) => `<tr><th>${esc(l)}</th><td>${esc(v)}</td></tr>`).join('');
+    const tasks = (p.tasks || []).length ? `<div class="card section"><h2>Tâches en cours</h2><div class="table-wrap"><table><thead><tr><th>Tâche</th><th>Statut</th><th>Échéance</th></tr></thead><tbody>${p.tasks.map((t) => `<tr><td>${esc(t.title)}</td><td>${esc(t.status)}</td><td>${t.due ? esc(fmtD(t.due)) : '–'}</td></tr>`).join('')}</tbody></table></div></div>` : '';
+    const link = p.link ? `<p style="margin-top:.8rem"><a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier</a></p>` : '';
+    shell(`<div class="card section" style="display:flex;gap:.7rem;align-items:center"><span class="brand-mark" style="background:#0B2440;color:#fff;border-radius:10px;width:40px;height:40px;display:grid;place-items:center">${ICON.bolt}</span><div><b>MIMOUNI INDUSTRIEL ÉLECTRICITÉ</b><br><span class="muted small">Fiche transmise en lecture seule</span></div></div>
+      <div class="card section"><div class="head"><div><h1 style="margin-bottom:.2rem">${esc(p.title || d.label)}</h1><p class="muted small" style="margin:0">${esc(d.resource)} · référence ${esc(p.reference || '')}</p></div><span class="pill">Lecture seule</span></div>
+      ${d.recipient ? `<p class="small">Destinataire : <b>${esc(d.recipient)}</b></p>` : ''}
+      ${d.note ? `<div class="notice small">${esc(d.note)}</div>` : ''}
+      <div class="table-wrap"><table><tbody>${fields}</tbody></table></div>${link}</div>
+      ${tasks}
+      <div class="card section"><p class="muted small" style="margin:0">Lien créé le ${esc(fmtDT(d.createdAt))}, valable jusqu'au ${esc(fmtD(d.expiresAt))} · ${d.uses || 0} ouverture(s) sur ${d.maxUses || '∞'}. Aucune donnée personnelle sensible ni montant n'est transmis. Ce lien peut être révoqué à tout moment par son créateur.</p></div>`);
+    document.title = (p.title || 'Fiche partagée') + ' — MIMOUNI';
+  } catch (e) {
+    shell(`<div class="card section"><h1>Lien indisponible</h1><p>${esc(e.message)}</p><p class="muted small">Si le lien a expiré, demandez-en un nouveau à votre interlocuteur.</p></div>`);
+  }
+  return true;
+}
+
+function initAI() {
+  if (document.getElementById('ai-btn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'ai-btn';
+  btn.innerHTML = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8M8 14h5"/></svg>`;
+  btn.title = 'Assistant Grok';
+  btn.style.cssText = 'position:fixed;bottom:1.5rem;right:1.5rem;width:56px;height:56px;border-radius:50%;background:#2563EB;color:#fff;border:none;font-size:1.6rem;box-shadow:0 4px 16px rgba(37,99,235,0.35);z-index:90;cursor:pointer;';
+  document.body.appendChild(btn);
+  btn.onclick = openAI;
+  loadAIHistory();
+}
+let aiHistory = [];
+function loadAIHistory() {
+  try { aiHistory = JSON.parse(localStorage.getItem('mimouni_ai') || '[]'); } catch { aiHistory = []; }
+}
+function saveAIHistory() { localStorage.setItem('mimouni_ai', JSON.stringify(aiHistory.slice(-40))); }
+function openAI() {
+  if (document.querySelector('.ai-panel')) return;
+  const panel = document.createElement('div');
+  panel.className = 'ai-panel';
+  panel.style.cssText = 'position:fixed;bottom:5.2rem;right:1rem;width:min(370px,calc(100vw - 1.5rem));height:min(540px,76vh);background:#FFFFFF;border-radius:18px;box-shadow:0 24px 60px -20px rgba(8,24,49,.45);z-index:91;display:flex;flex-direction:column;overflow:hidden;border:1px solid #E4EAF3;';
+  panel.innerHTML = `
+    <div style="background:linear-gradient(135deg,#0B2440,#1D4ED8);color:#fff;padding:0.8rem 1rem;display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;font-size:0.95rem;letter-spacing:-.01em">Assistant MIMOUNI</span><button id="ai-close" style="background:none;border:none;color:#CBD5E1;font-size:1.3rem;cursor:pointer;line-height:1">×</button></div>
+    <div id="ai-msgs" style="flex:1;overflow-y:auto;padding:0.75rem;background:#F9FAFB"></div>
+    <div style="padding:0.5rem;border-top:1px solid #E5E7EB;display:flex;gap:0.35rem;align-items:center;background:#fff">
+      <button id="ai-mic" title="Parler" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg></button>
+      <input type="file" id="ai-photo" accept="image/*" capture="environment" style="display:none">
+      <button id="ai-cam" title="Photo" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <input id="ai-input" placeholder="Écrivez votre message…" style="flex:1;padding:0.45rem 0.6rem;border:1px solid #D1D5DB;border-radius:8px;font-size:16px;min-width:0;outline:none">
+      <button id="ai-send" style="background:#2563EB;color:#fff;border:none;border-radius:8px;padding:0.45rem 0.7rem;font-size:0.82rem;font-weight:500;cursor:pointer;flex-shrink:0">Envoyer</button>
+    </div>`;
+  document.body.appendChild(panel);
+  document.getElementById('ai-close').onclick = () => panel.remove();
+  const send = (text) => {
+    const q = (text || document.getElementById('ai-input').value).trim(); if (!q) return;
+    document.getElementById('ai-input').value = '';
+    addMsg(q, true);
+    aiHistory.push({ role: 'user', text: q });
+    setTimeout(async () => {
+      const reply = await aiReply(q);
+      const actionMatch = reply.match(/ACTION:\s*(\{.*\})/s);
+      let display = reply.replace(/ACTION:\s*\{.*\}/s, '').trim();
+      addMsg(display || reply, false);
+      if (actionMatch) {
+        try {
+          const action = JSON.parse(actionMatch[1]);
+          const ok = confirm(`Confirmer l'action : ${JSON.stringify(action)} ?`);
+          if (ok) {
+            let result = 'Action non reconnue';
+            if (action.type === 'create_tech') {
+              const r = await api('POST', 'technicians', { firstName: action.firstName, lastName: action.lastName, position: action.position || 'Technicien', active: true });
+              result = 'Technicien créé : ' + r.id;
+            } else if (action.type === 'delete_tech') {
+              await api('DELETE', 'technicians/' + action.id);
+              result = 'Technicien supprimé';
+            } else if (action.type === 'create_chantier') {
+              const r = await api('POST', 'chantiers', { name: action.name, client: action.client || '', status: 'En préparation' });
+              result = 'Chantier créé : ' + r.id;
+            } else if (action.type === 'delete_chantier') {
+              await api('DELETE', 'chantiers/' + action.id);
+              result = 'Chantier supprimé';
+            }
+            addMsg('✅ ' + result, false);
+            await loadData(); render();
+          } else {
+            addMsg('Action annulée.', false);
+          }
+        } catch (e) { addMsg('Erreur action : ' + e.message, false); }
+      }
+      aiHistory.push({ role: 'assistant', text: display || reply });
+      saveAIHistory();
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(display || reply);
+        u.lang = 'fr-FR';
+        speechSynthesis.speak(u);
+      }
+    }, 300);
+  };
+  document.getElementById('ai-send').onclick = () => send();
+  document.getElementById('ai-input').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+  document.getElementById('ai-mic').onclick = () => {
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) { alert('Reconnaissance vocale non supportée sur ce navigateur.'); return; }
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new Rec();
+    rec.lang = 'fr-FR';
+    rec.onresult = (e) => send(e.results[0][0].transcript);
+    rec.start();
+  };
+  document.getElementById('ai-cam').onclick = () => document.getElementById('ai-photo').click();
+  document.getElementById('ai-photo').onchange = (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    addMsg('📷 Photo envoyée', true);
+    setTimeout(() => addMsg('J’ai bien reçu la photo. Pour l’instant je peux analyser les données textuelles de l’application. Dites-moi ce que vous voulez que je fasse avec cette image.', false), 400);
+  };
+  aiHistory.forEach(m => addMsg(m.text, m.role === 'user'));
+  if (!aiHistory.length) addMsg('Comment puis-je vous aider aujourd’hui ?', false);
+}
+function addMsg(text, me) {
+  const box = document.getElementById('ai-msgs');
+  if (!box) return;
+  const div = document.createElement('div');
+  div.style.cssText = `margin:0.25rem 0;padding:0.45rem 0.65rem;border-radius:12px;max-width:82%;white-space:pre-wrap;font-size:0.87rem;line-height:1.35;${me ? 'background:#2563EB;color:#fff;margin-left:auto' : 'background:#fff;color:#1F2937;border:1px solid #E5E7EB'}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+async function aiReply(q) {
+  const d = D();
+  const context = `Données actuelles : ${d.technicians.length} techniciens, ${d.chantiers.length} chantiers (${d.chantiers.filter(c => c.status === 'En cours').length} en cours), ${d.absences.length} absences.
+Techniciens : ${d.technicians.slice(0, 10).map(t => t.id + ':' + t.firstName + ' ' + t.lastName).join(', ')}
+Chantiers : ${d.chantiers.slice(0, 8).map(c => c.id + ':' + c.name).join(', ')}`;
+  try {
+    const r = await fetch('/api/groq', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [
+        { role: 'system', content: `Tu es l'assistant MIMOUNI INDUSTRIEL ÉLECTRICITÉ. Tu peux lire et proposer des modifications.
+Pour proposer une action, termine ta réponse par une ligne exacte :
+ACTION: {type, ...params}
+Types possibles :
+- {type:"create_tech", firstName, lastName, position}
+- {type:"delete_tech", id}
+- {type:"create_chantier", name, client}
+- {type:"delete_chantier", id}
+Sinon, réponds normalement en français.
+${context}` },
+        { role: 'user', content: q }
+      ] })
+    });
+    if (r.ok) {
+      const data = await r.json();
+      const content = data.choices?.[0]?.message?.content;
+      if (content) return content.trim();
+      return 'Réponse reçue mais vide. Détail : ' + JSON.stringify(data).slice(0, 200);
+    } else {
+      return 'Erreur API (' + r.status + ')';
+    }
+  } catch (e) {}
+  const low = q.toLowerCase();
+  if (low.includes('technicien') || low.includes('employé')) return `Vous avez ${d.technicians.length} techniciens.`;
+  if (low.includes('chantier')) return `Il y a ${d.chantiers.length} chantier(s).`;
+  return 'Je peux vous aider sur les techniciens, chantiers et absences.';
+}
+
+// ---------------- Étiquettes QR (génération et impression en lot) ----------------
+const ETQ_FORMATS = {
+  '24': { label: 'Planche A4 — 24 étiquettes (3 × 8)', cols: 3, rows: 8 },
+  '12': { label: 'Planche A4 — 12 étiquettes (2 × 6)', cols: 2, rows: 6 },
+  '6': { label: 'Planche A4 — 6 étiquettes (2 × 3)', cols: 2, rows: 3 },
+  '1': { label: 'Étiquette seule (50 × 30 mm)', cols: 1, rows: 1 },
+};
+ROUTES.etiquettes = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La génération des étiquettes QR est réservée à l\'administrateur.</p></div>'; return; }
+  const all = (DF().equipment || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const q = (PL.etqQ || '').toLowerCase();
+  const fs = PL.etqSite || '';
+  const list = all.filter((e) => (!q || (e.name + ' ' + e.id + ' ' + (e.type || '')).toLowerCase().includes(q)) && (!fs || (e.siteId || siteOfChantier(e.chantierId)) === fs));
+  const sel = new Set((PL.etqSel || []).filter((id) => all.some((e) => e.id === id))); PL.etqSel = [...sel];
+  const disabled = all.filter((e) => e.qrDisabled).length;
+  const printed = all.filter((e) => e.labelPrints).length;
+  v.innerHTML = `<div class="head"><div><h1>Étiquettes QR <span class="muted small">(${all.length} équipements)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Chaque étiquette porte un lien permanent vers la fiche. Sélectionnez les équipements, choisissez la planche, imprimez ou enregistrez le QR en image.</p></div>
+    <div class="row"><button class="btn" id="etq-verify">${ICON.shield} Vérifier le format des liens</button><button class="btn primary" id="etq-print">${ICON.doc} Imprimer la sélection</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(all.length, 'Étiquettes disponibles', '', '', { icon: 'box', sub: `${new Set(all.map((e) => e.siteId || siteOfChantier(e.chantierId))).size} site(s)` })}
+    ${kpi(sel.size, 'Sélection', sel.size ? 'ok' : '', '', { icon: 'check', sub: 'Étiquettes à imprimer' })}
+    ${kpi(printed, 'Déjà imprimées', '', '', { icon: 'doc', sub: `${all.reduce((n, e) => n + (e.labelPrints || 0), 0)} impressions` })}
+    ${kpi(disabled, 'QR désactivés', disabled ? 'red' : 'ok', '', { icon: 'alert', sub: 'Étiquettes à remplacer' })}
+  </div>
+  <div class="card section">
+    <div class="toolbar">
+      <input class="inp" id="etq-q" placeholder="Rechercher un équipement…" value="${esc(PL.etqQ || '')}">
+      <select class="inp" id="etq-site" aria-label="Filtrer par site"><option value="">Tous les sites</option>${sitesList().map((s) => `<option value="${esc(s.id)}" ${fs === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <select class="inp" id="etq-format" aria-label="Format d'impression">${Object.entries(ETQ_FORMATS).map(([k, f]) => `<option value="${k}" ${(PL.etqFormat || '24') === k ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>
+      <button class="btn sm" id="etq-all">Tout sélectionner</button>
+      <button class="btn sm" id="etq-none">Vider</button>
+    </div>
+    <div class="table-wrap"><table data-sort><thead><tr><th data-nosort></th><th>Code</th><th>Désignation</th><th>Site</th><th>État QR</th><th>Impressions</th><th data-nosort></th></tr></thead><tbody>
+    ${list.map((e) => `<tr><td><input type="checkbox" data-etq-pick="${esc(e.id)}" ${sel.has(e.id) ? 'checked' : ''} aria-label="Sélectionner ${esc(e.id)}"></td>
+      <td><b>${esc(e.id)}</b></td><td>${esc(e.name)}${demoTag(e)}</td><td>${sitePill(e.siteId || siteOfChantier(e.chantierId)) || '–'}</td>
+      <td>${e.qrDisabled ? '<span class="pill red">Désactivé</span>' : '<span class="pill green">Actif</span>'}</td>
+      <td class="small">${e.labelPrints ? e.labelPrints : '–'}${e.lastLabelAt ? `<br><span class="muted small">${esc(fmtD(e.lastLabelAt))}</span>` : ''}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-etq-one="${esc(e.id)}">Aperçu</button><button class="btn sm" data-etq-png="${esc(e.id)}">PNG</button><button class="btn sm" data-etq-link="${esc(e.id)}">Lien</button></div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">Aucun équipement ne correspond au filtre.</td></tr>`}
+    </tbody></table></div>
+    <p class="muted small" style="margin:.7rem 0 0">${list.length} étiquette(s) affichée(s) · l'impression en lot est enregistrée dans le journal, étiquette par étiquette.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Aperçu</h2><div id="etq-preview" style="padding:1rem 0"></div></div>`;
+  const saveSel = () => { PL.etqSel = [...sel]; };
+  $$('[data-etq-pick]', v).forEach((c) => (c.onchange = () => {
+    if (c.checked) sel.add(c.dataset.etqPick); else sel.delete(c.dataset.etqPick);
+    saveSel(); render();
+  }));
+  const qi = $('#etq-q', v); if (qi) qi.oninput = (ev) => { PL.etqQ = ev.target.value; clearTimeout(PL.etqT); PL.etqT = setTimeout(() => render().then(() => { const i = $('#etq-q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }), 300); };
+  const si = $('#etq-site', v); if (si) si.onchange = () => { PL.etqSite = si.value; render(); };
+  const fi = $('#etq-format', v); if (fi) fi.onchange = () => { PL.etqFormat = fi.value; };
+  $('#etq-all', v).onclick = () => { list.forEach((e) => sel.add(e.id)); saveSel(); render(); };
+  $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
+  $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+  }));
+  $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
+    if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
+    try {
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const url = qr.createDataURL(12, 4);
+      const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
+      toast('QR enregistré : ' + e.id);
+    } catch (err) { toast('Génération impossible : ' + err.message); }
+  }));
+  $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
+    const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
+    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+  }));
+  $('#etq-verify', v).onclick = async () => {
+    const bad = [];
+    for (const e of all) {
+      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
+      if (id !== expected) bad.push(e.id);
+    }
+    const dead = all.filter((e) => e.qrDisabled);
+    toast(`Contrôle du format : ${all.length - bad.length} lien(s) au format attendu, ${bad.length} anomalie(s) de format, ${dead.length} QR désactivé(s).`, 8000);
+    if (bad.length) modal(`<h2>Liens non conformes</h2><p class="small">Ces étiquettes doivent être réimprimées :</p><ul>${bad.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
+  };
+  $('#etq-print', v).onclick = async () => {
+    const chosen = list.filter((e) => sel.has(e.id));
+    if (!chosen.length) return toast('Sélectionnez au moins un équipement.');
+    const inactive = chosen.filter((e) => e.qrDisabled);
+    if (inactive.length) {
+      toast('Impression bloquée : ' + inactive.length + ' QR désactivé(s). Réactivez-les ou retirez-les de la sélection.');
+      $('#etq-preview', v).innerHTML = '<div class="notice"><b>Étiquettes non imprimées :</b> ' + inactive.map((e) => esc(e.id)).join(', ') + '</div>';
+      return;
+    }
+    const fmt = PL.etqFormat || '24';
+    if (fmt === '1' && chosen.length === 1) return printLabel(chosen[0]);
+    printSheet(chosen, ETQ_FORMATS[fmt]);
+    try {
+      await api('POST', 'equipment/labels', { ids: chosen.map((e) => e.id), format: fmt });
+      await loadData();
+      toast(`${chosen.length} étiquette(s) imprimée(s) et enregistrée(s) dans le journal`, 6000);
+    } catch (err) { toast('Impression faite, enregistrement impossible : ' + err.message, 7000); }
+  };
+  sortableTables(v);
+};
+
+// Impression d'une planche : iframe isolée, pour ne pas dépendre des styles de l'écran.
+function printSheet(equips, fmt) {
+  const per = fmt.cols * fmt.rows;
+  const sheets = [];
+  for (let i = 0; i < equips.length; i += per) sheets.push(equips.slice(i, i + per));
+  const single = fmt.cols === 1 && fmt.rows === 1;
+  const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
+  const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
+        <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
+        <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
+        <div style="font-size:8pt;font-weight:900;font-family:'Courier New',monospace">${esc(e.id)}</div>
+      </div></div>`).join('')}</div>`).join('');
+  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquettes QR MIMOUNI</title><style>
+    @page{size:${single ? '50mm 30mm' : 'A4'};margin:${single ? '0' : '6mm'}}
+    body{margin:0;font-family:system-ui,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .sheet{break-after:page}
+    svg{width:100%;height:100%;display:block}
+  </style></head><body>${body}</body></html>`;
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(f);
+  f.onload = () => {
+    try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('Impression bloquée par le navigateur : ' + e.message); }
+    setTimeout(() => f.remove(), 60000);
+  };
+  f.srcdoc = html;
+}
+
+// ---------------- Preuves et traçabilité ----------------
+const PREUVE_ENTITIES = [['', 'Tous les objets'], ['équipement', 'Équipements'], ['chantier', 'Chantiers'], ['document', 'Documents'], ['courrier', 'Courriers'], ['maintenance', 'Maintenances'], ['technicien', 'Techniciens'], ['pointage', 'Pointages'], ['absence', 'Absences'], ['signalement', 'Signalements'], ['partage', 'Liens de délégation'], ['preuve', 'Preuves'], ['sauvegarde', 'Sauvegardes'], ['notification', 'Notifications'], ['rgpd', 'RGPD']];
+ROUTES.preuves = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La vérification des preuves est réservée à l\'administrateur.</p></div>'; return; }
+  let s = null;
+  try { s = await api('GET', 'preuves'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const from = PL.prFrom || todayISO().slice(0, 4) + '-01-01';
+  const to = PL.prTo || todayISO();
+  const entity = PL.prEntity || '';
+  const actor = PL.prActor || '';
+  v.innerHTML = `<div class="head"><div><h1>Preuves et traçabilité</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Le journal est chaîné : chaque entrée porte l'empreinte de son contenu et la référence de la précédente. Une modification ou une suppression casse la chaîne et devient visible ici.</p></div>
+    <div class="row"><button class="btn" id="pr-verify">${ICON.shield} Vérifier l'intégrité</button><button class="btn primary" id="pr-pack">${ICON.doc} Constituer un paquet de preuve</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(s.entries, 'Entrées du journal', '', '', { icon: 'list', sub: s.legacy ? s.legacy + ' antérieure(s) à la chaîne' : 'Toutes chaînées' })}
+    ${kpi(s.intact ? 'Intègre' : s.anomalies.length + ' anomalie(s)', 'État de la chaîne', s.intact ? 'ok' : 'red', '', { icon: s.intact ? 'check' : 'alert', sub: s.intact ? (s.ruptures.length ? s.ruptures.length + ' rupture(s) de maillon' : 'Aucune altération détectée') : 'Contenu altéré : à analyser' })}
+    ${kpi(s.firstAt ? fmtD(s.firstAt) : '–', 'Première entrée', '', '', { icon: 'clock', sub: s.lastAt ? 'Dernière : ' + fmtD(s.lastAt) : '' })}
+    ${kpi(s.byWho.length, 'Acteurs tracés', '', '', { icon: 'users', sub: s.byWho[0] ? s.byWho[0].key + ' : ' + s.byWho[0].count : '–' })}
+  </div>
+  ${(s.anomalies.length || s.ruptures.length) ? `<div class="card section" style="border-left:4px solid #E11D48"><h2>${ICON.alert} Points à analyser</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>Action</th><th>Nature</th><th>Entrée</th></tr></thead><tbody>${[...s.anomalies, ...s.ruptures].slice(0, 25).map((a) => `<tr><td class="small">${esc(fmtDT(a.at))}</td><td>${esc(a.action || '–')}</td><td><span class="pill ${a.type === 'empreinte' ? 'red' : 'orange'}">${a.type === 'empreinte' ? 'contenu altéré' : 'maillon rompu'}</span></td><td class="small">${esc(a.key)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted small">Un contenu altéré est grave : comparer avec la sauvegarde correspondante. Un maillon rompu peut venir d'une entrée antérieure au chaînage, d'une restauration de sauvegarde ou de deux écritures simultanées entre deux instances serveur. Dans ce dernier cas, aucune donnée n'est perdue : l'entrée reste lisible et son empreinte est valide.</p></div>` : ''}
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.list} Dernières actions</h2>
+      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Acteur</th><th>Action</th><th>Objet</th><th>Détail</th></tr></thead><tbody>
+      ${(s.last || []).map((e) => `<tr><td class="small">${esc(fmtDT(e.at))}</td><td class="small">${esc(e.who || '–')}</td><td class="small">${esc(e.action || '–')}</td><td class="small">${esc(e.entity || '')}${e.id ? ' · ' + esc(e.id) : ''}</td><td class="small">${esc(e.detail || '–')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Journal vide.</td></tr>'}
+      </tbody></table></div>
+    </div>
+    <div class="card"><h2>${ICON.user} Répartition</h2>
+      <h3 style="font-size:.9rem;margin:.4rem 0">Par acteur</h3>
+      <div class="list">${s.byWho.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+      <h3 style="font-size:.9rem;margin:.9rem 0 .4rem">Par objet</h3>
+      <div class="list">${s.byEntity.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+    </div>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Périmètre du paquet de preuve</h2>
+    <div class="toolbar"><label class="f" style="margin:0">Du<input class="inp" type="date" id="pr-from" value="${esc(from)}"></label>
+      <label class="f" style="margin:0">Au<input class="inp" type="date" id="pr-to" value="${esc(to)}"></label>
+      <select class="inp" id="pr-entity" aria-label="Objet">${PREUVE_ENTITIES.map(([k, l]) => `<option value="${esc(k)}" ${entity === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="pr-actor" placeholder="Acteur (identifiant)" value="${esc(actor)}"></div>
+    <p class="muted small">Le paquet contient les entrées de la période, l'état de la chaîne et l'identité de son auteur. Il est lui-même inscrit au journal.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Trace d'une fiche</h2>
+    <div class="toolbar"><select class="inp" id="tr-type">${PREUVE_ENTITIES.filter(([k]) => k && k !== 'preuve' && k !== 'sauvegarde' && k !== 'notification').map(([k, l]) => `<option value="${esc(k)}" ${k === 'équipement' ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="tr-id" placeholder="Identifiant exact (ex. EQ-AB12CD, DOC-123456)" style="flex:1">
+      <button class="btn dark" id="tr-go">Afficher la trace</button></div>
+    <div id="tr-out"></div>
+  </div>`;
+  const bindPr = (id, key) => { const el = $('#' + id, v); if (el) el.onchange = () => { PL[key] = el.value; render(); }; };
+  bindPr('pr-from', 'prFrom'); bindPr('pr-to', 'prTo'); bindPr('pr-entity', 'prEntity');
+  const ac = $('#pr-actor', v); if (ac) ac.onchange = () => { PL.prActor = ac.value; };
+  $('#pr-verify', v).onclick = async () => {
+    const btn = $('#pr-verify', v); btn.disabled = true;
+    try { const r = await api('GET', 'preuves/verify');
+      toast(r.intact ? `Contenus intègres : ${r.checked} entrées vérifiées${r.legacy ? ', ' + r.legacy + ' antérieure(s) au chaînage' : ''}${r.ruptures.length ? ', ' + r.ruptures.length + ' maillon(s) rompu(s)' : ''}.` : `${r.anomalies.length} contenu(s) altéré(s) : à analyser sans délai.`, 9000);
+      render();
+    } catch (err) { toast(err.message || 'Vérification impossible'); btn.disabled = false; }
+  };
+  $('#pr-pack', v).onclick = async () => {
+    if (from && to && from > to) return toast('La date de début doit précéder la date de fin.');
+    const btn = $('#pr-pack', v); btn.disabled = true;
+    try {
+    const qs = new URLSearchParams({ from, to });
+    if (entity) qs.set('entity', entity);
+    if (actor) qs.set('actor', actor);
+    const bundle = await api('GET', 'preuves/export?' + qs.toString());
+    download(`paquet-preuves-${todayISO()}.json`, new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+    const rows = [['Date', 'Acteur', 'Rôle', 'Action', 'Objet', 'Identifiant', 'Détail', 'Empreinte']];
+    bundle.entries.forEach((e) => rows.push([e.at, e.who, e.role, e.action, e.entity, e.id, e.detail, (e.hash || '').slice(0, 16)]));
+    download(`paquet-preuves-${todayISO()}.csv`, new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast(`${bundle.entries.length} entrée(s) exportée(s), contenus ${bundle.verification.intact ? 'intègres' : 'altérés'}`, 8000);
+    await preuvePDF(bundle);
+    } catch (err) { toast(err.message || 'Création du paquet impossible'); } finally { btn.disabled = false; }
+  };
+  $('#tr-go', v).onclick = async () => {
+    const type = $('#tr-type', v).value; const id = $('#tr-id', v).value.trim();
+    if (!id) return toast('Saisissez un identifiant.');
+    const out = $('#tr-out', v); out.innerHTML = '<p class="muted small">Recherche…</p>';
+    try {
+      const r = await api('GET', 'preuves/trace/' + encodeURIComponent(type) + '/' + encodeURIComponent(id));
+      out.innerHTML = r.entries.length ? `<p class="muted small">${r.entries.length} action(s) sur ${esc(type)} ${esc(id)}</p><div class="list">${r.entries.slice().reverse().map((e) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(e.action)}</b><br><span class="muted small">${esc(fmtDT(e.at))} · ${esc(e.who || '–')}${e.detail ? ' · ' + esc(e.detail) : ''}</span></span><span class="pill">${esc((e.hash || '').slice(0, 8) || 'hors chaîne')}</span></div>`).join('')}</div>` : `<div class="empty">Aucune action trouvée pour cet identifiant.</div>`;
+    } catch (err) { out.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+  };
+};
+async function preuvePDF(bundle) {
+  try {
+    await loadScript('/vendor/jspdf.umd.min.js');
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, M = 15; let y = 0;
+    doc.setFillColor(17, 17, 17); doc.rect(0, 0, W, 24, 'F');
+    doc.setFillColor(200, 16, 46); doc.rect(0, 24, W, 2, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
+    doc.text('MIMOUNI INDUSTRIEL ÉLECTRICITÉ', M, 12);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('Attestation de traçabilité', M, 18.5);
+    doc.setTextColor(17, 17, 17); y = 34;
+    doc.setFontSize(10);
+    doc.text('Paquet de preuve établi le ' + new Date().toLocaleString('fr-FR'), M, y); y += 7;
+    doc.text('Période : ' + (bundle.criteria.from || 'origine') + ' au ' + (bundle.criteria.to || 'aujourd\'hui'), M, y); y += 7;
+    doc.text('Objet : ' + (bundle.criteria.entity || 'tous les objets') + ' · Acteur : ' + (bundle.criteria.actor || 'tous'), M, y); y += 10;
+    doc.setFont('helvetica', 'bold');
+    doc.text(bundle.verification.intact ? 'Chaîne d\'intégrité : INTÈGRE' : 'Chaîne d\'intégrité : ANOMALIES DÉTECTÉES', M, y); y += 7;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    doc.text(bundle.verification.checked + ' entrées vérifiées, ' + bundle.verification.legacy + ' antérieure(s) au chaînage, ' + bundle.verification.anomalies.length + ' anomalie(s).', M, y); y += 10;
+    doc.text('Extrait des dernières entrées :', M, y); y += 6;
+    doc.setFontSize(8);
+    bundle.entries.slice(-28).forEach((e) => {
+      if (y > 275) { doc.addPage(); y = 20; }
+      doc.text(String(e.at || '').slice(0, 16) + '  ' + String(e.who || '').slice(0, 18) + '  ' + String(e.action || '').slice(0, 46), M, y); y += 5;
+    });
+    if (y > 250) { doc.addPage(); y = 20; }
+    doc.setFontSize(8); doc.setTextColor(90, 90, 90);
+    doc.text('Document généré automatiquement à partir du journal chaîné. Il ne remplace pas une preuve judiciaire contradictoire.', M, 285);
+    doc.save(`attestation-tracabilite-${todayISO()}.pdf`);
+  } catch (e) { toast('PDF non généré : ' + e.message); }
+}
+[data-rj-send]', v).forEach((b) => (b.onclick = async () => {
+    const x = find(b.dataset.rjSend); if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    b.disabled = true;
+    try { await resend(x, x.body); }
+    catch (e) { await alertBox(e.message, 'Toujours refusé'); render(); }
+    finally { if (b.isConnected) b.disabled = false; }
+  }));
+  $('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
+    if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) {
+      b.disabled = true;
+      try { await rejectedRemove(b.dataset.rjDrop); render(); }
+      catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
+    }
+  }));
+  $('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+    const x = find(b.dataset.rjFix);
+    if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
+    if (x.kind === 'pointage') return sheetForm(x.body, { clientId: x.body.clientId, onDone: async () => { await rejectedRemove(x.qid); render(); } });
+    const skip = ['clientId', 'offline', 'photos', 'baseUpdatedAt', 'clientAt', 'lines', 'correctsId'];
+    const keys = Object.keys(x.body).filter((k) => !skip.includes(k) && ['string', 'number'].includes(typeof x.body[k]));
+    formModal({ title: 'Corriger : ' + x.label, intro: `<p class="err small">Motif du refus : ${esc(x.error)}</p>`, submitLabel: 'Renvoyer', fields: keys.map((k) => ({ name: k, label: k, value: x.body[k], type: typeof x.body[k] === 'number' ? 'number' : 'text' })),
+      onSubmit: async (vals) => { const body = { ...x.body }; keys.forEach((k) => { body[k] = typeof x.body[k] === 'number' ? Number(vals[k]) : vals[k]; }); await resend(x, body); render(); } });
+  }));
+};
+
+ROUTES.profil = async (v) => {
+  v.innerHTML = `<div class="head"><h1>Mon profil</h1></div><div class="card"><table><tr><th>Nom</th><td>${esc(S.me.name)}</td></tr><tr><th>Identifiant</th><td>${esc(S.me.login)}</td></tr><tr><th>Rôle</th><td>${esc(ROLE_LABEL[S.me.role])}</td></tr><tr><th>Version</th><td>${APP_VERSION}</td></tr></table>
+  <div class="row" style="margin-top:.8rem"><button class="btn" id="pw">Changer mon mot de passe</button><button class="btn" id="out">Se déconnecter</button></div></div>`;
+  $('#pw', v).onclick = () => formModal({ title: 'Changer mon mot de passe', fields: [{ name: 'current', label: 'Mot de passe actuel', type: 'password', required: true, autocomplete: 'current-password' }, { name: 'next', label: 'Nouveau mot de passe (10 caractères min.)', type: 'password', required: true, autocomplete: 'new-password' }], onSubmit: async (vals) => { const r = await api('POST', 'me/password', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); toast('Mot de passe changé'); } });
+  $('#out', v).onclick = () => logout();
+  const mfaBox = document.createElement('div'); mfaBox.className = 'card section';
+  mfaBox.innerHTML = `<h2>${ICON.shield} Double authentification</h2><p class="muted small">${S.me.mfa ? 'Active : un code à 6 chiffres est demandé à chaque connexion.' : 'Non active. Recommandé pour les comptes administrateur et chef d\'équipe.'}</p><button class="btn ${S.me.mfa ? '' : 'primary'}" id="mfa-btn">${S.me.mfa ? 'Désactiver' : 'Activer'}</button>`;
+  v.appendChild(mfaBox);
+  $('#mfa-btn', v).onclick = async () => {
+    try {
+      if (S.me.mfa) return formModal({ title: 'Désactiver la double authentification', fields: [{ name: 'password', label: 'Mot de passe', type: 'password', required: true }, { name: 'code', label: 'Code actuel (6 chiffres)', required: true }], onSubmit: async (vals) => { const r = await api('POST', 'me/mfa/disable', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); S.me.mfa = false; toast('Double authentification désactivée'); render(); } });
+      const r = await api('POST', 'me/mfa/setup');
+      modal(`<h2>Activer la double authentification</h2><p class="small">Scannez ce QR code avec une application d'authentification (Google Authenticator, Microsoft Authenticator, Aegis…), ou saisissez la clé : <b>${esc(r.secret)}</b></p><div style="max-width:220px;margin:auto">${qrSVG(r.uri, 4)}</div><form id="mfa-form"><label class="f">Code à 6 chiffres<input name="code" inputmode="numeric" maxlength="6" required></label><p class="err" data-err></p><div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Activer</button></div></form>`, (root, close) => { $('#mfa-form', root).onsubmit = async (e) => { e.preventDefault(); try { await api('POST', 'me/mfa/enable', { code: e.target.code.value.trim() }); S.me.mfa = true; toast('Double authentification activée'); close(); render(); } catch (er) { $('[data-err]', root).textContent = er.message; } }; });
+    } catch (e) { toast(e.message); }
+  };
+};
+ROUTES.plus = async (v) => {
+  const DESCR = { '#/pointage': 'Saisir et valider les heures', '#/materiel': 'Équipements et interventions', '#/techniciens': 'Fiches, habilitations, rôles', '#/absences': 'Congés, arrêts, disponibilité', '#/rapports': 'Synthèses et exports', '#/alertes': 'Habilitations et retards', '#/journal': "Historique des actions", '#/reglages': 'Entreprise, données, sauvegardes', '#/scanner': 'Identifier un équipement', '#/planning': 'Affectations de la semaine', '#/chantiers': 'Tous les chantiers', '#/vehicules': 'Flotte, affectations, contrôles', '#/habilitations': 'Matrice électrique et nucléaire', '#/temps': 'Heures par mois, site et chantier', '#/sites': 'Tous les sites et leurs indicateurs', '#/documents': 'Bibliothèque technique et sécurité', '#/courriers': 'Envois, réceptions et accusés', '#/maintenance': 'Maintenances, contrôles, signalements' };
+  const items = navItems().filter(([href]) => !['#/', '#/chantiers', '#/planning', '#/scanner'].includes(href));
+  v.innerHTML = `<div class="head"><h1>Plus</h1><span class="muted small">${esc(S.me.name)} · ${esc(ROLE_LABEL[S.me.role])}</span></div>
+  <div class="grid g2">
+    <div class="card"><h2>${ICON.menu} Toutes les sections</h2>
+      <div class="tiles" style="margin-top:.8rem">${items.map(([href, ic, lab]) => `<a href="${href}">${ICON[ic]}<span>${esc(lab)}</span>${DESCR[href] ? `<span class="muted small" style="font-weight:500">${esc(DESCR[href])}</span>` : ''}</a>`).join('')}</div>
+    </div>
+    <div class="card"><h2>${ICON.user} Mon compte</h2>
+      <div class="list" style="margin-top:.5rem">
+        <a class="item" href="#/profil" style="text-decoration:none;color:inherit"><span><b>${esc(S.me.name)}</b><br><span class="muted small">${esc(ROLE_LABEL[S.me.role])}</span></span><span class="pill">Profil</span></a>
+        <div class="item"><span><b>Version</b><br><span class="muted small">Application de gestion MIMOUNI</span></span></div>
+        <div class="item"><span><b>Connexion</b><br><span class="muted small" data-net-label>En ligne</span></span><span class="dot" data-net-dot></span></div>
+      </div>
+      <button class="btn bigbtn" id="plus-logout" style="margin-top:1rem">${ICON.logout} Se déconnecter</button>
+    </div>
+  </div>`;
+  const b = $('#plus-logout'); if (b) b.onclick = () => logout();
+  paintStatus();
+};
+
+// ---------------- RGPD et outils DPO ----------------
+const rgpdDate = (d) => (d ? fmtD(d) : '–');
+ROUTES.rgpd = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>Le registre RGPD est réservé à l\'administrateur / DPO.</p></div>'; return; }
+  let treatments = [], requests = [], settings = { dpo: {}, processors: [] };
+  try {
+    [treatments, requests, settings] = await Promise.all([
+      api('GET', 'rgpd/treatments'), api('GET', 'rgpd/requests'), api('GET', 'rgpd/settings'),
+    ]);
+  } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+
+  const today = todayISO();
+  const warnsOf = (t) => {
+    const w = [];
+    if (!t.reviewAt) w.push('Revue non planifiée');
+    else if (t.reviewAt < today) w.push('Revue en retard');
+    if (t.risk === 'Élevé' && !t.aipd) w.push('AIPD à réaliser');
+    if (/hors\s*ue|etats?-unis|usa|inde|chine/i.test(t.transfers || '')) w.push('Transfert hors UE');
+    if (!t.owner) w.push('Responsable non désigné');
+    return w;
+  };
+  const lateReq = (r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status) && r.dueAt && r.dueAt < today;
+  const openReq = requests.filter((r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status));
+  const warnList = treatments.map((t) => ({ t, w: warnsOf(t) })).filter((x) => x.w.length);
+  const dpo = settings.dpo || {};
+  const processors = settings.processors || [];
+
+  v.innerHTML = `<div class="head">
+    <div><h1>Registre RGPD &amp; outils DPO <span class="muted small">(${treatments.length} traitements · ${requests.length} demandes)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Registre des activités de traitement (article 30), demandes d'exercice de droits et suivi des sous-traitants. Registre interne : à faire valider par votre conseil juridique.</p></div>
+    <div class="row"><button class="btn" id="rgpd-export">${ICON.doc} Export du registre</button><button class="btn primary" id="rgpd-new">${ICON.plus} Nouveau traitement</button></div>
+  </div>
+  <div class="grid g4 section">
+    ${kpi(treatments.filter((t) => t.status === 'Actif').length, 'Traitements actifs', '', '', { icon: 'shield', sub: `${processors.length} sous-traitants déclarés` })}
+    ${kpi(warnList.length, 'Points de vigilance', warnList.length ? 'warn' : 'ok', '', { icon: 'alert', sub: 'Revues, AIPD, transferts' })}
+    ${kpi(openReq.length, 'Demandes en cours', openReq.length ? 'warn' : 'ok', '', { icon: 'users', sub: 'Délai de réponse : 1 mois' })}
+    ${kpi(openReq.filter(lateReq).length, 'Demandes en retard', openReq.some(lateReq) ? 'red' : 'ok', '', { icon: 'clock', sub: 'Échéance dépassée' })}
+  </div>
+
+  <div class="card section">
+    <div class="head"><h2>${ICON.shield} Registre des traitements</h2><span class="muted small">Un traitement est archivé, jamais supprimé.</span></div>
+    <div class="table-wrap"><table data-sort><thead><tr><th>Traitement</th><th>Base légale</th><th>Personnes</th><th>Conservation</th><th>Risque</th><th>Revue</th><th>Statut</th><th>Vigilance</th><th data-nosort></th></tr></thead><tbody>
+    ${treatments.map((t) => `<tr>
+      <td><b>${esc(t.name)}</b><br><span class="muted small">${esc(t.purpose).slice(0, 90)}</span></td>
+      <td class="small">${esc(t.base || '–')}</td>
+      <td class="small">${esc(t.subjects || '–')}</td>
+      <td class="small">${esc(t.retention || '–')}</td>
+      <td>${`<span class="pill ${t.risk === 'Élevé' ? 'red' : t.risk === 'Moyen' ? 'orange' : 'green'}">${esc(t.risk || 'Faible')}</span>`}</td>
+      <td class="small">${rgpdDate(t.reviewAt)}${t.reviewAt && t.reviewAt < today ? ' <span class="pill red">retard</span>' : ''}</td>
+      <td>${`<span class="pill ${t.status === 'Actif' ? 'green' : t.status === 'À réviser' ? 'orange' : ''}">${esc(t.status)}</span>`}</td>
+      <td class="small">${warnsOf(t).map((w) => `<span class="pill orange">${esc(w)}</span>`).join(' ') || '<span class="pill green">À jour</span>'}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-rgpd-edit="${esc(t.id)}">Ouvrir</button><button class="btn sm" data-rgpd-review="${esc(t.id)}">Revue</button></div></td>
+    </tr>`).join('') || `<tr><td colspan="9"><div class="empty">Aucun traitement au registre. Commencez par les plus évidents : paie, pointage, habilitations, dosage, vidéosurveillance.</div></td></tr>`}
+    </tbody></table></div>
+  </div>
+
+  <div class="grid g23 section">
+    <div class="card">
+      <div class="head"><h2>${ICON.users} Demandes d'exercice de droits</h2><button class="btn primary sm" id="rgpd-req-new">+ Enregistrer une demande</button></div>
+      <div class="table-wrap"><table data-sort><thead><tr><th>Reçue</th><th>Type</th><th>Personne</th><th>Échéance</th><th>Statut</th><th>Décision</th><th data-nosort></th></tr></thead><tbody>
+      ${requests.map((r) => `<tr>
+        <td class="small">${rgpdDate(r.receivedAt)}</td><td><b>${esc(r.type)}</b></td><td class="small">${esc(r.person)}${r.personRef ? `<br><span class="muted small">${esc(r.personRef)}</span>` : ''}</td>
+        <td class="small">${rgpdDate(r.dueAt)}${lateReq(r) ? ' <span class="pill red">en retard</span>' : (!['Traitée', 'Refusée', 'Clôturée'].includes(r.status) ? (r.dueAt ? ' <span class="pill orange">J-' + daysUntil(r.dueAt) + '</span>' : ' <span class="pill orange">Échéance à définir</span>') : '')}</td>
+        <td>${`<span class="pill ${['Traitée', 'Clôturée'].includes(r.status) ? 'green' : r.status === 'Refusée' ? 'red' : 'orange'}">${esc(r.status)}</span>`}</td>
+        <td class="small">${esc(r.decision || '–')}</td>
+        <td><button class="btn sm" data-rgpd-req="${esc(r.id)}">Traiter</button></td>
+      </tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucune demande enregistrée.</div></td></tr>`}
+      </tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>${ICON.user} Délégué à la protection des données</h2>
+      <table style="margin-top:.5rem"><tr><th>DPO</th><td>${dpo.name ? esc(dpo.name) : '<span class="muted">Non désigné</span>'}</td></tr>
+      <tr><th>Contact</th><td>${dpo.email ? esc(dpo.email) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Relais interne</th><td>${dpo.delegateName ? esc(dpo.delegateName) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Autorité de contrôle</th><td>${esc(dpo.supervisoryAuthority || 'CNIL')}</td></tr></table>
+      <button class="btn" id="rgpd-dpo" style="margin-top:.6rem">Modifier les coordonnées et sous-traitants</button>
+      <p class="muted small" style="margin-top:.6rem">Sous-traitants (article 28) : ${processors.length ? processors.map((p) => esc(p.name) + (p.country ? ' (' + esc(p.country) + ')' : '')).join(' · ') : '<span class="muted">aucun déclaré</span>'}</p>
+    </div>
+  </div>`;
+
+  const tOpen = (t) => formModal({
+    title: t ? 'Traitement : ' + t.name : 'Nouveau traitement',
+    intro: '<p class="muted small">Renseignez la finalité, la base légale, les données et la durée de conservation. Une AIPD est nécessaire pour les traitements à risque élevé.</p>',
+    fields: [
+      { name: 'name', label: 'Nom du traitement', required: true, value: t?.name, placeholder: 'Paie et gestion du personnel' },
+      { name: 'purpose', label: 'Finalité (pourquoi ces données ?)', type: 'textarea', required: true, value: t?.purpose },
+      { name: 'base', label: 'Base légale', type: 'select', options: ['Contrat de travail', 'Obligation légale', 'Intérêt légitime', 'Consentement', 'Mission d\'intérêt public', 'Exécution d\'un contrat'], value: t?.base || 'Obligation légale' },
+      { name: 'subjects', label: 'Personnes concernées', value: t?.subjects, placeholder: 'Salariés, intérimaires, sous-traitants' },
+      { name: 'categories', label: 'Catégories de données', type: 'textarea', value: t?.categories, placeholder: 'Identité, coordonnées, contrat, pointage, habilitations' },
+      { name: 'recipients', label: 'Destinataires internes / externes', value: t?.recipients },
+      { name: 'processors', label: 'Sous-traitants (noms)', value: t?.processors, placeholder: 'Hébergeur, cabinet comptable' },
+      { name: 'retention', label: 'Durée de conservation', required: true, value: t?.retention, placeholder: '5 ans après la fin du contrat' },
+      { name: 'security', label: 'Mesures de sécurité', type: 'textarea', value: t?.security, placeholder: 'Comptes nominatifs, droits par rôle, journalisation, sauvegardes, chiffrement en transit' },
+      { name: 'transfers', label: 'Transferts hors Union européenne', value: t?.transfers },
+      { name: 'risk', label: 'Niveau de risque', type: 'select', options: ['Faible', 'Moyen', 'Élevé'], value: t?.risk || 'Faible' },
+      { name: 'aipd', label: 'Analyse d\'impact (AIPD) réalisée', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: t?.aipd ? '1' : '0' },
+      { name: 'owner', label: 'Responsable du traitement / DPO', value: t?.owner },
+      { name: 'reviewAt', label: 'Prochaine revue', type: 'date', value: t?.reviewAt },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Actif', 'À réviser', 'Archivé'], value: t?.status || 'Actif' },
+    ],
+    submitLabel: t ? 'Enregistrer' : 'Créer le traitement',
+    onSubmit: async (vals) => {
+      if (t) await api('PUT', 'rgpd/treatments/' + t.id, vals);
+      else await api('POST', 'rgpd/treatments', vals);
+      toast(t ? 'Traitement mis à jour' : 'Traitement ajouté au registre');
+      await render();
+    },
+  });
+  const rOpen = (r) => formModal({
+    title: r ? 'Demande de ' + r.type + ' – ' + r.person : 'Enregistrer une demande de droits',
+    intro: '<p class="muted small">Toute demande doit être traitée dans un délai d\'un mois. La décision et sa justification sont conservées.</p>',
+    fields: [
+      { name: 'type', label: 'Type de demande', type: 'select', options: ['Accès', 'Rectification', 'Effacement', 'Limitation', 'Opposition', 'Portabilité'], value: r?.type || 'Accès' },
+      { name: 'person', label: 'Personne concernée (nom ou référence)', required: true, value: r?.person },
+      { name: 'personRef', label: 'Référence interne (identifiant, fiche)', value: r?.personRef },
+      { name: 'channel', label: 'Reçue par', type: 'select', options: ['Email', 'Courrier', 'Téléphone', 'Sur place', 'Formulaire'], value: r?.channel || 'Email' },
+      { name: 'receivedAt', label: 'Date de réception', type: 'date', value: r?.receivedAt || todayISO() },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Reçue', 'En cours', 'Traitée', 'Refusée', 'Clôturée'], value: r?.status || 'Reçue' },
+      { name: 'decision', label: 'Décision / réponse apportée', type: 'textarea', value: r?.decision },
+      { name: 'proof', label: 'Preuve (référence du courrier, capture, export)', value: r?.proof },
+      { name: 'notes', label: 'Notes internes', type: 'textarea', value: r?.notes },
+    ],
+    submitLabel: r ? 'Mettre à jour' : 'Enregistrer la demande',
+    onSubmit: async (vals) => {
+      if (r) await api('PUT', 'rgpd/requests/' + r.id, vals);
+      else await api('POST', 'rgpd/requests', vals);
+      toast(r ? 'Demande mise à jour' : 'Demande enregistrée');
+      await render();
+    },
+  });
+
+  const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
+  $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
+  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
+    b.disabled = true;
+    try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
+    catch (err) { toast(err.message || 'Revue impossible'); b.disabled = false; }
+  }));
+  const nq = $('#rgpd-req-new', v); if (nq) nq.onclick = () => rOpen(null);
+  $$('[data-rgpd-req]', v).forEach((b) => (b.onclick = () => { const r = requests.find((x) => x.id === b.dataset.rgpdReq); if (r) rOpen(r); }));
+  $('#rgpd-dpo', v).onclick = () => {
+    const box = document.createElement('div');
+    box.innerHTML = (processors.length ? processors : [{ name: '', purpose: '', country: '', guarantee: '' }]).map((p, i) => `<div class="proc" data-i="${i}" style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.5rem">
+      <input class="inp" data-p="name" placeholder="Nom du sous-traitant" value="${esc(p.name || '')}">
+      <input class="inp" data-p="purpose" placeholder="Prestation" value="${esc(p.purpose || '')}">
+      <input class="inp" data-p="country" placeholder="Pays d'hébergement" value="${esc(p.country || '')}">
+      <input class="inp" data-p="guarantee" placeholder="Garanties (contrat, clauses types)" value="${esc(p.guarantee || '')}">
+    </div>`).join('');
+    modal(`<h2>DPO et sous-traitants</h2><form id="dpo-form">
+      <label class="f">Nom du DPO<input name="name" value="${esc(dpo.name || '')}"></label>
+      <label class="f">Email du DPO<input name="email" type="email" value="${esc(dpo.email || '')}"></label>
+      <label class="f">Téléphone<input name="phone" value="${esc(dpo.phone || '')}"></label>
+      <label class="f">Adresse<input name="address" value="${esc(dpo.address || '')}"></label>
+      <label class="f">Relais interne (nom)<input name="delegateName" value="${esc(dpo.delegateName || '')}"></label>
+      <label class="f">Email du relais<input name="delegateEmail" type="email" value="${esc(dpo.delegateEmail || '')}"></label>
+      <label class="f">Autorité de contrôle<input name="supervisoryAuthority" value="${esc(dpo.supervisoryAuthority || 'CNIL')}"></label>
+      <label class="f">Lien vers le registre publié (facultatif)<input name="registryUrl" value="${esc(dpo.registryUrl || '')}"></label>
+      <div class="f"><b class="small">Sous-traitants (article 28)</b>${box.innerHTML}</div>
+      <p class="small muted">Un sous-traitant doit offrir des garanties suffisantes : contrat écrit, sécurité, confidentialité, assistance et restitution/suppression des données.</p>
+      <p class="err" data-err></p>
+      <div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
+    </form>`, (root, close) => {
+      $('#dpo-form', root).onsubmit = async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const dpoNext = {}; ['name', 'email', 'phone', 'address', 'delegateName', 'delegateEmail', 'supervisoryAuthority', 'registryUrl'].forEach((k) => { dpoNext[k] = f.elements[k].value.trim(); });
+        const list = $$('.proc', f).map((row) => { const o = {}; $$('[data-p]', row).forEach((i) => { o[i.dataset.p] = i.value.trim(); }); return o; }).filter((p) => p.name);
+        const submit = f.querySelector('[type=submit]'); if (submit) submit.disabled = true;
+        try { await api('PUT', 'rgpd/settings', { dpo: dpoNext, processors: list }); toast('Coordonnées DPO enregistrées'); close(); render(); }
+        catch (err) { $('[data-err]', root).textContent = err.message; if (submit) submit.disabled = false; }
+      };
+    });
+  };
+  $('#rgpd-export', v).onclick = async () => {
+    const btn = $('#rgpd-export', v); btn.disabled = true;
+    try {
+    const data = await api('GET', 'rgpd/export');
+    download('registre-rgpd-' + todayISO() + '.json', new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const rows = [['Traitement', 'Finalité', 'Base légale', 'Personnes', 'Données', 'Destinataires', 'Sous-traitants', 'Conservation', 'Sécurité', 'Transferts', 'Risque', 'AIPD', 'Responsable', 'Revue', 'Statut']];
+    treatments.forEach((t) => rows.push([t.name, t.purpose, t.base, t.subjects, t.categories, t.recipients, t.processors, t.retention, t.security, t.transfers, t.risk, t.aipd ? 'Oui' : 'Non', t.owner, t.reviewAt, t.status]));
+    download('registre-traitements-' + todayISO() + '.csv', new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast('Registre exporté (JSON et CSV)');
+    } catch (err) { toast(err.message || 'Export impossible'); } finally { btn.disabled = false; }
+  };
+  sortableTables(v);
+};
+
+// ---------------- Délégation d'accès par lien ----------------
+ROUTES.partages = async (v) => {
+  if (isTech()) { v.innerHTML = '<div class="card"><p>Les liens de délégation sont réservés à l\'encadrement.</p></div>'; return; }
+  let shares = [];
+  try { shares = await api('GET', 'shares'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const today = todayISO();
+  const state = (s) => s.revokedAt ? 'Révoqué' : (s.expiresAt && s.expiresAt < today ? 'Expiré' : (s.maxUses && s.uses >= s.maxUses ? 'Épuisé' : 'Actif'));
+  const active = shares.filter((s) => state(s) === 'Actif').length;
+  v.innerHTML = `<div class="head"><div><h1>Délégation d'accès par lien</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Un lien donne accès à une seule fiche, en lecture seule, avec une durée et un nombre d'ouvertures limités. Aucun compte n'est créé et le lien se révoque à tout moment.</p></div>
+    <button class="btn primary" id="share-new">${ICON.plus} Créer un lien</button></div>
+  <div class="grid g4 section">
+    ${kpi(shares.length, 'Liens créés', '', '', { icon: 'send', sub: 'Toutes périodes' })}
+    ${kpi(active, 'Liens actifs', active ? 'ok' : '', '', { icon: 'check', sub: 'Utilisables maintenant' })}
+    ${kpi(shares.reduce((n, s) => n + (s.uses || 0), 0), 'Ouvertures', '', '', { icon: 'activity', sub: 'Consultations par lien' })}
+    ${kpi(shares.filter((s) => s.revokedAt).length, 'Révoqués', '', '', { icon: 'shield', sub: 'Accès coupés' })}
+  </div>
+  <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Fiche</th><th>Destinataire</th><th>Créé le</th><th>Expire le</th><th>Ouvertures</th><th>État</th><th data-nosort></th></tr></thead><tbody>
+  ${shares.map((s) => `<tr><td><b>${esc(s.label)}</b><br><span class="muted small">${esc(s.resource)} · ${esc(s.resourceId)}</span></td>
+    <td class="small">${esc(s.recipient || '–')}${s.note ? `<br><span class="muted small">${esc(s.note)}</span>` : ''}</td>
+    <td class="small">${fmtDT(s.createdAt)}</td><td class="small">${rgpdDate(s.expiresAt)}</td>
+    <td class="small">${s.uses || 0} / ${s.maxUses || '∞'}</td>
+    <td>${`<span class="pill ${state(s) === 'Actif' ? 'green' : state(s) === 'Révoqué' ? 'red' : 'orange'}">${state(s)}</span>`}</td>
+    <td><div class="row" style="gap:.3rem"><button class="btn sm" data-copy="${esc(s.token)}">Copier</button><button class="btn sm" data-open="${esc(s.token)}">Ouvrir</button>${!s.revokedAt ? `<button class="btn sm" data-revoke="${esc(s.token)}">Révoquer</button>` : ''}</div></td></tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucun lien. Créez-en un pour transmettre une fiche à un client, un exploitant ou un contrôleur sans lui donner de compte.</div></td></tr>`}
+  </tbody></table></div></div>`;
+
+  const linkOf = (t) => location.origin + '/partage?t=' + encodeURIComponent(t);
+  const copy = async (t) => {
+    const url = linkOf(t);
+    try { await navigator.clipboard.writeText(url); toast('Lien copié : ' + url, 6000); }
+    catch { modal(`<h2>Lien de délégation</h2><p class="small">Copiez ce lien et transmettez-le au destinataire :</p><input class="inp" value="${esc(url)}" readonly onclick="this.select()">`); }
+  };
+  const newShare = async () => {
+    let equipment = [], chantiers = [], documents = [];
+    try {
+      [equipment, chantiers, documents] = await Promise.all([
+        api('GET', 'equipment').catch(() => DF().equipment || []),
+        Promise.resolve(DF().chantiers || []),
+        Promise.resolve(DF().documents || []),
+      ]);
+    } catch { /* */ }
+    const options = [
+      ...((chantiers || []).map((c) => ['chantier:' + c.id, 'Chantier — ' + c.name])),
+      ...((equipment || []).map((e) => ['equipement:' + e.id, 'Équipement — ' + e.name + ' (' + e.id + ')'])),
+      ...((documents || []).map((d) => ['document:' + d.id, 'Document — ' + d.title + (d.ref ? ' (' + d.ref + ')' : '')])),
+    ];
+    if (!options.length) { toast('Aucune fiche disponible à partager. Ajoutez d’abord un chantier, un équipement ou un document.'); return; }
+    formModal({
+      title: 'Créer un lien de délégation',
+      intro: '<p class="muted small">Le destinataire voit uniquement la fiche choisie, sans données personnelles sensibles ni montants. Le lien expire et se révoque.</p>',
+      fields: [
+        { name: 'fiche', label: 'Fiche à partager', type: 'select', options, required: true },
+        { name: 'recipient', label: 'Destinataire (nom / organisme)', value: '', placeholder: 'Client, exploitant réseau, contrôleur…' },
+        { name: 'days', label: 'Durée de validité (jours)', type: 'number', min: 1, max: 365, value: 7 },
+        { name: 'maxUses', label: 'Nombre maximum d\'ouvertures', type: 'number', min: 1, max: 500, value: 25 },
+        { name: 'note', label: 'Message pour le destinataire', type: 'textarea' },
+      ],
+      submitLabel: 'Créer le lien',
+      onSubmit: async (vals) => {
+        const [resource, resourceId] = String(vals.fiche).split(':');
+        const r = await api('POST', 'shares', { resource, resourceId, recipient: vals.recipient, days: vals.days, maxUses: vals.maxUses, note: vals.note });
+        await copy(r.token); render();
+      },
+    });
+  };
+  $('#share-new', v).onclick = newShare;
+  $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
+  $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
+  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
+    b.disabled = true;
+    try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
+    catch (err) { toast(err.message || 'Révocation impossible'); b.disabled = false; }
+  }));
+  sortableTables(v);
+};
+
+// ---------------- Stockage et synchronisation ----------------
+ROUTES.stockage = async (v) => {
+  let est = null;
+  try { est = await navigator.storage.estimate(); } catch { est = null; }
+  let cachesCount = 0, cacheBytes = 0;
+  try {
+    const names = await caches.keys();
+    cachesCount = names.length;
+    for (const n of names) { const c = await caches.open(n); const keys = await c.keys(); cacheBytes += keys.length; }
+  } catch { /* */ }
+  let server = null;
+  if (isAdmin()) { try { server = await api('GET', 'stats/storage'); } catch { server = null; } }
+  const mb = (b) => b == null ? '–' : (b > 1048576 ? (b / 1048576).toFixed(1) + ' Mo' : Math.round(b / 1024) + ' Ko');
+  const used = est ? est.usage : null, quota = est ? est.quota : null;
+  const pct = used && quota ? Math.min(100, (used / quota) * 100) : 0;
+  const queue = S.queue || [];
+  const last = S.lastSync ? fmtDT(S.lastSync) : '–';
+  const top = server ? Object.entries(server.collections || {}).sort((a, b) => (b[1]?.bytes || 0) - (a[1]?.bytes || 0)).slice(0, 8) : [];
+  v.innerHTML = `<div class="head"><div><h1>Stockage et synchronisation</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Ce que l'appareil garde hors ligne, ce qui attend l'envoi et ce que le serveur contient réellement.</p></div>
+    <button class="btn primary" id="sync-now">${ICON.activity} Synchroniser maintenant</button></div>
+  <div class="grid g4 section">
+    ${kpi(mb(used), 'Données locales', pct > 85 ? 'warn' : '', '', { icon: 'box', sub: quota ? 'sur ' + mb(quota) + ' disponibles' : 'estimation indisponible' })}
+    ${kpi(queue.length, 'En attente d\'envoi', queue.length ? 'warn' : 'ok', '', { icon: 'clock', sub: queue.length ? 'Hors ligne ou non confirmé' : 'Tout est envoyé' })}
+    ${kpi((S.rejected || []).length, 'Envois refusés', (S.rejected || []).length ? 'red' : 'ok', '#/envois', { icon: 'alert', sub: 'À vérifier un par un' })}
+    ${kpi(server ? server.totalRecords : '–', 'Fiches sur le serveur', '', '', { icon: 'globe', sub: server ? mb(server.totalBytes) + ' de données' : 'Réservé à l\'administrateur' })}
+  </div>
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.box} Espace de l'appareil</h2>
+      <p class="muted small" style="margin:-.3rem 0 .9rem">Cache de l'application, copies hors ligne et file d'attente.</p>
+      <div class="bar" style="height:10px;background:#E8EEF7;border-radius:99px;overflow:hidden"><div style="height:100%;width:${pct.toFixed(1)}%;background:${pct > 85 ? '#E11D48' : '#2563EB'}"></div></div>
+      <p class="small" style="margin:.5rem 0 0">${used != null ? mb(used) + ' utilisés (' + pct.toFixed(1) + ' % du quota)' : 'Le navigateur ne fournit pas d\'estimation.'}</p>
+      <table style="margin-top:.8rem"><tr><th>Dernière synchronisation</th><td>${esc(last)}</td></tr>
+      <tr><th>File d'attente</th><td>${queue.length} action${queue.length > 1 ? 's' : ''}</td></tr>
+      <tr><th>Envois refusés</th><td>${(S.rejected || []).length}</td></tr>
+      <tr><th>Cache service worker</th><td>${cachesCount} espace${cachesCount > 1 ? 's' : ''} · ${cacheBytes} ressources</td></tr>
+      <tr><th>Mode</th><td>${navigator.onLine ? 'En ligne' : 'Hors ligne'}</td></tr></table>
+      <div class="row" style="margin-top:.8rem"><button class="btn" id="queue-detail">Voir la file d'attente</button><button class="btn" id="clear-local">Vider la copie locale</button></div>
+      <p class="muted small" style="margin-top:.6rem">La copie locale sert uniquement au hors ligne. La vider ne supprime aucune donnée du serveur ; reconnectez-vous pour la reconstituer.</p>
+    </div>
+    <div class="card"><h2>${ICON.globe} Volumétrie serveur</h2>
+      ${server ? `<p class="muted small" style="margin:-.3rem 0 .9rem">Mesurée le ${fmtDT(server.checkedAt)} : ${server.totalRecords} fiches, ${mb(server.totalBytes)}, ${server.historyEntries} entrées d'historique, ${server.photos} photos, ${server.backups} sauvegardes.</p>
+      <div class="list">${top.map(([c, x]) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(c)}</b><br><span class="muted small">${x.count} fiche${x.count > 1 ? 's' : ''}</span></span><span class="small">${mb(x.bytes)}</span></div>`).join('')}</div>
+      <p class="muted small">Les photos et l'historique sont stockés séparément, une clé par élément.</p>` : `<div class="empty">${ICON.shield}Les volumes détaillés sont visibles par l'administrateur.</div>`}
+    </div>
+  </div>`;
+  $('#sync-now', v).onclick = async () => {
+    if (!navigator.onLine) return toast('Hors ligne : la synchronisation reprendra à la reconnexion.');
+    const btn = $('#sync-now', v); btn.disabled = true;
+    try { await sendQueue(); await refresh(); toast('Synchronisation effectuée'); }
+    catch (err) { toast(err.message || 'Synchronisation impossible'); }
+    finally { btn.disabled = false; }
+  };
+  $('#clear-local', v).onclick = async () => {
+    if (!(await confirmBox('Vider la copie locale (cache de l\'appareil) ? Aucune donnée du serveur n\'est supprimée. Les actions en attente seront perdues : vérifiez qu\'il n\'y en a pas.', 'Vider la copie locale'))) return;
+    if ((S.queue || []).length) return toast('Des actions sont encore en attente : envoyez-les avant de vider.');
+    try {
+      await idb.clear();
+      try { const names = await caches.keys(); await Promise.all(names.map((n) => caches.delete(n))); } catch { /* Cache API indisponible */ }
+      toast('Copie locale vidée'); await refresh();
+    } catch (err) { toast(err.message || 'Impossible de vider la copie locale'); }
+  };
+  const qd = $('#queue-detail', v); if (qd) qd.onclick = () => modal(`<h2>File d'attente</h2>${queue.length ? `<div class="list">${queue.map((q) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(q.label || q.path)}</b><br><span class="muted small">${esc(q.method)} ${esc(q.path)} · ${fmtDT(q.at)}</span></span></div>`).join('')}</div>` : '<p class="muted">Aucune action en attente.</p>'}<div class="actions"><button class="btn" data-close>Fermer</button></div>`);
+  paintStatus();
+};
+
+// ---------------- Notifications email (carte des réglages) ----------------
+async function mountNotifCard(slot) {
+  let data = null;
+  try { data = await api('GET', 'notifications'); } catch (e) { slot.innerHTML = `<h2>${ICON.bell} Notifications email</h2><p class="err">${esc(e.message)}</p>`; return; }
+  const s = data.settings;
+  const last = (data.outbox || [])[0];
+  const stPill = (st) => `<span class="pill ${st === 'envoyé' ? 'green' : st === 'échec' ? 'red' : 'orange'}">${esc(st || '–')}</span>`;
+  slot.innerHTML = `<div class="head"><h2>${ICON.bell} Notifications email</h2>${stPill(data.configured ? (s.enabled ? 'activé' : 'prêt') : 'clé absente')}</div>
+    <p class="muted small">Synthèse quotidienne des alertes (habilitations, documents, maintenances, courriers, stocks, sauvegardes) envoyée aux destinataires choisis.</p>
+    <table><tr><th>État</th><td>${s.enabled ? '<span class="pill green">Activé</span>' : '<span class="pill">Désactivé</span>'} ${data.configured ? '' : '<span class="pill orange">RESEND_API_KEY absente : les messages sont enregistrés mais pas envoyés</span>'}</td></tr>
+    <tr><th>Destinataires</th><td>${s.recipients.length ? s.recipients.map(esc).join('<br>') : '<span class="muted">Aucun</span>'}</td></tr>
+    <tr><th>Expéditeur</th><td class="small">${esc(s.from || '–')}</td></tr>
+    <tr><th>Dernière synthèse</th><td class="small">${s.lastSentAt ? fmtDT(s.lastSentAt) + ' · ' + esc(s.lastStatus || '') : '–'}</td></tr></table>
+    <div class="row" style="margin-top:.6rem"><button class="btn" id="notif-conf">Configurer</button><button class="btn" id="notif-test">Envoyer un test</button><button class="btn dark" id="notif-digest">Envoyer la synthèse</button></div>
+    ${last ? `<p class="muted small" style="margin-top:.6rem">Dernier message : ${esc(last.subject)} — ${stPill(last.status)}${last.error ? ' · ' + esc(last.error) : ''}</p>` : ''}`;
+  $('#notif-conf', slot).onclick = () => formModal({
+    title: 'Notifications email',
+    intro: '<p class="muted small">L\'envoi utilise Resend. Sans clé API, rien n\'est envoyé : la synthèse reste consultable dans la boîte d\'envoi.</p>',
+    fields: [
+      { name: 'enabled', label: 'Synthèse quotidienne', type: 'select', options: [['0', 'Désactivée'], ['1', 'Activée']], value: s.enabled ? '1' : '0' },
+      { name: 'from', label: 'Expéditeur', value: s.from, placeholder: 'MIMOUNI Gestion <gestion@votre-domaine.fr>' },
+      { name: 'recipients', label: 'Destinataires (séparés par des virgules)', type: 'textarea', value: (s.recipients || []).join(', ') },
+      { name: 'hHab', label: 'Habilitations : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.habilitations },
+      { name: 'hDoc', label: 'Documents : prévenir X jours avant la revue', type: 'number', min: 0, max: 365, value: s.horizon.documents },
+      { name: 'hMnt', label: 'Maintenances : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.maintenances },
+      { name: 'aHab', label: 'Inclure les habilitations', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.habilitations ? '1' : '0' },
+      { name: 'aDoc', label: 'Inclure la documentation', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.documents ? '1' : '0' },
+      { name: 'aMnt', label: 'Inclure les maintenances', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.maintenances ? '1' : '0' },
+      { name: 'aFlow', label: 'Inclure les courriers', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.courriers ? '1' : '0' },
+      { name: 'aStock', label: 'Inclure les stocks', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.stocks ? '1' : '0' },
+      { name: 'aBackup', label: 'Inclure les sauvegardes', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.sauvegardes ? '1' : '0' },
+    ],
+    submitLabel: 'Enregistrer',
+    onSubmit: async (vals) => {
+      await api('PUT', 'notifications', {
+        enabled: vals.enabled === '1', from: vals.from, recipients: vals.recipients,
+        horizon: { habilitations: Number(vals.hHab), documents: Number(vals.hDoc), maintenances: Number(vals.hMnt) },
+        alerts: { habilitations: vals.aHab === '1', documents: vals.aDoc === '1', maintenances: vals.aMnt === '1', courriers: vals.aFlow === '1', stocks: vals.aStock === '1', sauvegardes: vals.aBackup === '1' },
+      });
+      toast('Réglages de notifications enregistrés'); mountNotifCard(slot);
+    },
+  });
+  $('#notif-test', slot).onclick = async () => {
+    const btn = $('#notif-test', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/test', {});
+      toast(r.status === 'envoyé' ? 'Message de test envoyé à ' + r.to : 'Test non envoyé : ' + (r.error || r.status), 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi du test impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+  $('#notif-digest', slot).onclick = async () => {
+    const btn = $('#notif-digest', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/digest', {});
+      toast('Synthèse : ' + (r.status || '') + ' — ' + (r.total ?? 0) + ' point(s)', 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi de la synthèse impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+}
+
+// ---------------- Page publique d'un lien de délégation ----------------
+async function tryPublicShare() {
+  if (!/^\/partage\/?$/.test(location.pathname)) return false;
+  const app = $('#app');
+  const token = new URLSearchParams(location.search).get('t') || '';
+  const shell = (html) => { app.innerHTML = `<div style="max-width:900px;margin:0 auto;padding:1.2rem">${html}</div>`; };
+  if (!token) { shell(`<div class="card"><h1>Lien incomplet</h1><p>Ce lien ne contient pas de jeton. Demandez un nouveau lien à votre interlocuteur.</p></div>`); return true; }
+  shell('<div class="card"><p>Chargement de la fiche…</p></div>');
+  try {
+    const r = await fetch('/api/public/share/' + encodeURIComponent(token));
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Lien indisponible.');
+    const p = d.payload || {};
+    const fields = (p.fields || []).map(([l, v]) => `<tr><th>${esc(l)}</th><td>${esc(v)}</td></tr>`).join('');
+    const tasks = (p.tasks || []).length ? `<div class="card section"><h2>Tâches en cours</h2><div class="table-wrap"><table><thead><tr><th>Tâche</th><th>Statut</th><th>Échéance</th></tr></thead><tbody>${p.tasks.map((t) => `<tr><td>${esc(t.title)}</td><td>${esc(t.status)}</td><td>${t.due ? esc(fmtD(t.due)) : '–'}</td></tr>`).join('')}</tbody></table></div></div>` : '';
+    const link = p.link ? `<p style="margin-top:.8rem"><a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier</a></p>` : '';
+    shell(`<div class="card section" style="display:flex;gap:.7rem;align-items:center"><span class="brand-mark" style="background:#0B2440;color:#fff;border-radius:10px;width:40px;height:40px;display:grid;place-items:center">${ICON.bolt}</span><div><b>MIMOUNI INDUSTRIEL ÉLECTRICITÉ</b><br><span class="muted small">Fiche transmise en lecture seule</span></div></div>
+      <div class="card section"><div class="head"><div><h1 style="margin-bottom:.2rem">${esc(p.title || d.label)}</h1><p class="muted small" style="margin:0">${esc(d.resource)} · référence ${esc(p.reference || '')}</p></div><span class="pill">Lecture seule</span></div>
+      ${d.recipient ? `<p class="small">Destinataire : <b>${esc(d.recipient)}</b></p>` : ''}
+      ${d.note ? `<div class="notice small">${esc(d.note)}</div>` : ''}
+      <div class="table-wrap"><table><tbody>${fields}</tbody></table></div>${link}</div>
+      ${tasks}
+      <div class="card section"><p class="muted small" style="margin:0">Lien créé le ${esc(fmtDT(d.createdAt))}, valable jusqu'au ${esc(fmtD(d.expiresAt))} · ${d.uses || 0} ouverture(s) sur ${d.maxUses || '∞'}. Aucune donnée personnelle sensible ni montant n'est transmis. Ce lien peut être révoqué à tout moment par son créateur.</p></div>`);
+    document.title = (p.title || 'Fiche partagée') + ' — MIMOUNI';
+  } catch (e) {
+    shell(`<div class="card section"><h1>Lien indisponible</h1><p>${esc(e.message)}</p><p class="muted small">Si le lien a expiré, demandez-en un nouveau à votre interlocuteur.</p></div>`);
+  }
+  return true;
+}
+
+function initAI() {
+  if (document.getElementById('ai-btn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'ai-btn';
+  btn.innerHTML = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8M8 14h5"/></svg>`;
+  btn.title = 'Assistant Grok';
+  btn.style.cssText = 'position:fixed;bottom:1.5rem;right:1.5rem;width:56px;height:56px;border-radius:50%;background:#2563EB;color:#fff;border:none;font-size:1.6rem;box-shadow:0 4px 16px rgba(37,99,235,0.35);z-index:90;cursor:pointer;';
+  document.body.appendChild(btn);
+  btn.onclick = openAI;
+  loadAIHistory();
+}
+let aiHistory = [];
+function loadAIHistory() {
+  try { aiHistory = JSON.parse(localStorage.getItem('mimouni_ai') || '[]'); } catch { aiHistory = []; }
+}
+function saveAIHistory() { localStorage.setItem('mimouni_ai', JSON.stringify(aiHistory.slice(-40))); }
+function openAI() {
+  if (document.querySelector('.ai-panel')) return;
+  const panel = document.createElement('div');
+  panel.className = 'ai-panel';
+  panel.style.cssText = 'position:fixed;bottom:5.2rem;right:1rem;width:min(370px,calc(100vw - 1.5rem));height:min(540px,76vh);background:#FFFFFF;border-radius:18px;box-shadow:0 24px 60px -20px rgba(8,24,49,.45);z-index:91;display:flex;flex-direction:column;overflow:hidden;border:1px solid #E4EAF3;';
+  panel.innerHTML = `
+    <div style="background:linear-gradient(135deg,#0B2440,#1D4ED8);color:#fff;padding:0.8rem 1rem;display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;font-size:0.95rem;letter-spacing:-.01em">Assistant MIMOUNI</span><button id="ai-close" style="background:none;border:none;color:#CBD5E1;font-size:1.3rem;cursor:pointer;line-height:1">×</button></div>
+    <div id="ai-msgs" style="flex:1;overflow-y:auto;padding:0.75rem;background:#F9FAFB"></div>
+    <div style="padding:0.5rem;border-top:1px solid #E5E7EB;display:flex;gap:0.35rem;align-items:center;background:#fff">
+      <button id="ai-mic" title="Parler" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg></button>
+      <input type="file" id="ai-photo" accept="image/*" capture="environment" style="display:none">
+      <button id="ai-cam" title="Photo" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <input id="ai-input" placeholder="Écrivez votre message…" style="flex:1;padding:0.45rem 0.6rem;border:1px solid #D1D5DB;border-radius:8px;font-size:16px;min-width:0;outline:none">
+      <button id="ai-send" style="background:#2563EB;color:#fff;border:none;border-radius:8px;padding:0.45rem 0.7rem;font-size:0.82rem;font-weight:500;cursor:pointer;flex-shrink:0">Envoyer</button>
+    </div>`;
+  document.body.appendChild(panel);
+  document.getElementById('ai-close').onclick = () => panel.remove();
+  const send = (text) => {
+    const q = (text || document.getElementById('ai-input').value).trim(); if (!q) return;
+    document.getElementById('ai-input').value = '';
+    addMsg(q, true);
+    aiHistory.push({ role: 'user', text: q });
+    setTimeout(async () => {
+      const reply = await aiReply(q);
+      const actionMatch = reply.match(/ACTION:\s*(\{.*\})/s);
+      let display = reply.replace(/ACTION:\s*\{.*\}/s, '').trim();
+      addMsg(display || reply, false);
+      if (actionMatch) {
+        try {
+          const action = JSON.parse(actionMatch[1]);
+          const ok = confirm(`Confirmer l'action : ${JSON.stringify(action)} ?`);
+          if (ok) {
+            let result = 'Action non reconnue';
+            if (action.type === 'create_tech') {
+              const r = await api('POST', 'technicians', { firstName: action.firstName, lastName: action.lastName, position: action.position || 'Technicien', active: true });
+              result = 'Technicien créé : ' + r.id;
+            } else if (action.type === 'delete_tech') {
+              await api('DELETE', 'technicians/' + action.id);
+              result = 'Technicien supprimé';
+            } else if (action.type === 'create_chantier') {
+              const r = await api('POST', 'chantiers', { name: action.name, client: action.client || '', status: 'En préparation' });
+              result = 'Chantier créé : ' + r.id;
+            } else if (action.type === 'delete_chantier') {
+              await api('DELETE', 'chantiers/' + action.id);
+              result = 'Chantier supprimé';
+            }
+            addMsg('✅ ' + result, false);
+            await loadData(); render();
+          } else {
+            addMsg('Action annulée.', false);
+          }
+        } catch (e) { addMsg('Erreur action : ' + e.message, false); }
+      }
+      aiHistory.push({ role: 'assistant', text: display || reply });
+      saveAIHistory();
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(display || reply);
+        u.lang = 'fr-FR';
+        speechSynthesis.speak(u);
+      }
+    }, 300);
+  };
+  document.getElementById('ai-send').onclick = () => send();
+  document.getElementById('ai-input').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+  document.getElementById('ai-mic').onclick = () => {
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) { alert('Reconnaissance vocale non supportée sur ce navigateur.'); return; }
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new Rec();
+    rec.lang = 'fr-FR';
+    rec.onresult = (e) => send(e.results[0][0].transcript);
+    rec.start();
+  };
+  document.getElementById('ai-cam').onclick = () => document.getElementById('ai-photo').click();
+  document.getElementById('ai-photo').onchange = (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    addMsg('📷 Photo envoyée', true);
+    setTimeout(() => addMsg('J’ai bien reçu la photo. Pour l’instant je peux analyser les données textuelles de l’application. Dites-moi ce que vous voulez que je fasse avec cette image.', false), 400);
+  };
+  aiHistory.forEach(m => addMsg(m.text, m.role === 'user'));
+  if (!aiHistory.length) addMsg('Comment puis-je vous aider aujourd’hui ?', false);
+}
+function addMsg(text, me) {
+  const box = document.getElementById('ai-msgs');
+  if (!box) return;
+  const div = document.createElement('div');
+  div.style.cssText = `margin:0.25rem 0;padding:0.45rem 0.65rem;border-radius:12px;max-width:82%;white-space:pre-wrap;font-size:0.87rem;line-height:1.35;${me ? 'background:#2563EB;color:#fff;margin-left:auto' : 'background:#fff;color:#1F2937;border:1px solid #E5E7EB'}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+async function aiReply(q) {
+  const d = D();
+  const context = `Données actuelles : ${d.technicians.length} techniciens, ${d.chantiers.length} chantiers (${d.chantiers.filter(c => c.status === 'En cours').length} en cours), ${d.absences.length} absences.
+Techniciens : ${d.technicians.slice(0, 10).map(t => t.id + ':' + t.firstName + ' ' + t.lastName).join(', ')}
+Chantiers : ${d.chantiers.slice(0, 8).map(c => c.id + ':' + c.name).join(', ')}`;
+  try {
+    const r = await fetch('/api/groq', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [
+        { role: 'system', content: `Tu es l'assistant MIMOUNI INDUSTRIEL ÉLECTRICITÉ. Tu peux lire et proposer des modifications.
+Pour proposer une action, termine ta réponse par une ligne exacte :
+ACTION: {type, ...params}
+Types possibles :
+- {type:"create_tech", firstName, lastName, position}
+- {type:"delete_tech", id}
+- {type:"create_chantier", name, client}
+- {type:"delete_chantier", id}
+Sinon, réponds normalement en français.
+${context}` },
+        { role: 'user', content: q }
+      ] })
+    });
+    if (r.ok) {
+      const data = await r.json();
+      const content = data.choices?.[0]?.message?.content;
+      if (content) return content.trim();
+      return 'Réponse reçue mais vide. Détail : ' + JSON.stringify(data).slice(0, 200);
+    } else {
+      return 'Erreur API (' + r.status + ')';
+    }
+  } catch (e) {}
+  const low = q.toLowerCase();
+  if (low.includes('technicien') || low.includes('employé')) return `Vous avez ${d.technicians.length} techniciens.`;
+  if (low.includes('chantier')) return `Il y a ${d.chantiers.length} chantier(s).`;
+  return 'Je peux vous aider sur les techniciens, chantiers et absences.';
+}
+
+// ---------------- Étiquettes QR (génération et impression en lot) ----------------
+const ETQ_FORMATS = {
+  '24': { label: 'Planche A4 — 24 étiquettes (3 × 8)', cols: 3, rows: 8 },
+  '12': { label: 'Planche A4 — 12 étiquettes (2 × 6)', cols: 2, rows: 6 },
+  '6': { label: 'Planche A4 — 6 étiquettes (2 × 3)', cols: 2, rows: 3 },
+  '1': { label: 'Étiquette seule (50 × 30 mm)', cols: 1, rows: 1 },
+};
+ROUTES.etiquettes = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La génération des étiquettes QR est réservée à l\'administrateur.</p></div>'; return; }
+  const all = (DF().equipment || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const q = (PL.etqQ || '').toLowerCase();
+  const fs = PL.etqSite || '';
+  const list = all.filter((e) => (!q || (e.name + ' ' + e.id + ' ' + (e.type || '')).toLowerCase().includes(q)) && (!fs || (e.siteId || siteOfChantier(e.chantierId)) === fs));
+  const sel = new Set((PL.etqSel || []).filter((id) => all.some((e) => e.id === id))); PL.etqSel = [...sel];
+  const disabled = all.filter((e) => e.qrDisabled).length;
+  const printed = all.filter((e) => e.labelPrints).length;
+  v.innerHTML = `<div class="head"><div><h1>Étiquettes QR <span class="muted small">(${all.length} équipements)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Chaque étiquette porte un lien permanent vers la fiche. Sélectionnez les équipements, choisissez la planche, imprimez ou enregistrez le QR en image.</p></div>
+    <div class="row"><button class="btn" id="etq-verify">${ICON.shield} Vérifier le format des liens</button><button class="btn primary" id="etq-print">${ICON.doc} Imprimer la sélection</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(all.length, 'Étiquettes disponibles', '', '', { icon: 'box', sub: `${new Set(all.map((e) => e.siteId || siteOfChantier(e.chantierId))).size} site(s)` })}
+    ${kpi(sel.size, 'Sélection', sel.size ? 'ok' : '', '', { icon: 'check', sub: 'Étiquettes à imprimer' })}
+    ${kpi(printed, 'Déjà imprimées', '', '', { icon: 'doc', sub: `${all.reduce((n, e) => n + (e.labelPrints || 0), 0)} impressions` })}
+    ${kpi(disabled, 'QR désactivés', disabled ? 'red' : 'ok', '', { icon: 'alert', sub: 'Étiquettes à remplacer' })}
+  </div>
+  <div class="card section">
+    <div class="toolbar">
+      <input class="inp" id="etq-q" placeholder="Rechercher un équipement…" value="${esc(PL.etqQ || '')}">
+      <select class="inp" id="etq-site" aria-label="Filtrer par site"><option value="">Tous les sites</option>${sitesList().map((s) => `<option value="${esc(s.id)}" ${fs === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <select class="inp" id="etq-format" aria-label="Format d'impression">${Object.entries(ETQ_FORMATS).map(([k, f]) => `<option value="${k}" ${(PL.etqFormat || '24') === k ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>
+      <button class="btn sm" id="etq-all">Tout sélectionner</button>
+      <button class="btn sm" id="etq-none">Vider</button>
+    </div>
+    <div class="table-wrap"><table data-sort><thead><tr><th data-nosort></th><th>Code</th><th>Désignation</th><th>Site</th><th>État QR</th><th>Impressions</th><th data-nosort></th></tr></thead><tbody>
+    ${list.map((e) => `<tr><td><input type="checkbox" data-etq-pick="${esc(e.id)}" ${sel.has(e.id) ? 'checked' : ''} aria-label="Sélectionner ${esc(e.id)}"></td>
+      <td><b>${esc(e.id)}</b></td><td>${esc(e.name)}${demoTag(e)}</td><td>${sitePill(e.siteId || siteOfChantier(e.chantierId)) || '–'}</td>
+      <td>${e.qrDisabled ? '<span class="pill red">Désactivé</span>' : '<span class="pill green">Actif</span>'}</td>
+      <td class="small">${e.labelPrints ? e.labelPrints : '–'}${e.lastLabelAt ? `<br><span class="muted small">${esc(fmtD(e.lastLabelAt))}</span>` : ''}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-etq-one="${esc(e.id)}">Aperçu</button><button class="btn sm" data-etq-png="${esc(e.id)}">PNG</button><button class="btn sm" data-etq-link="${esc(e.id)}">Lien</button></div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">Aucun équipement ne correspond au filtre.</td></tr>`}
+    </tbody></table></div>
+    <p class="muted small" style="margin:.7rem 0 0">${list.length} étiquette(s) affichée(s) · l'impression en lot est enregistrée dans le journal, étiquette par étiquette.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Aperçu</h2><div id="etq-preview" style="padding:1rem 0"></div></div>`;
+  const saveSel = () => { PL.etqSel = [...sel]; };
+  $$('[data-etq-pick]', v).forEach((c) => (c.onchange = () => {
+    if (c.checked) sel.add(c.dataset.etqPick); else sel.delete(c.dataset.etqPick);
+    saveSel(); render();
+  }));
+  const qi = $('#etq-q', v); if (qi) qi.oninput = (ev) => { PL.etqQ = ev.target.value; clearTimeout(PL.etqT); PL.etqT = setTimeout(() => render().then(() => { const i = $('#etq-q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }), 300); };
+  const si = $('#etq-site', v); if (si) si.onchange = () => { PL.etqSite = si.value; render(); };
+  const fi = $('#etq-format', v); if (fi) fi.onchange = () => { PL.etqFormat = fi.value; };
+  $('#etq-all', v).onclick = () => { list.forEach((e) => sel.add(e.id)); saveSel(); render(); };
+  $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
+  $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+  }));
+  $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
+    if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
+    try {
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const url = qr.createDataURL(12, 4);
+      const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
+      toast('QR enregistré : ' + e.id);
+    } catch (err) { toast('Génération impossible : ' + err.message); }
+  }));
+  $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
+    const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
+    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+  }));
+  $('#etq-verify', v).onclick = async () => {
+    const bad = [];
+    for (const e of all) {
+      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
+      if (id !== expected) bad.push(e.id);
+    }
+    const dead = all.filter((e) => e.qrDisabled);
+    toast(`Contrôle du format : ${all.length - bad.length} lien(s) au format attendu, ${bad.length} anomalie(s) de format, ${dead.length} QR désactivé(s).`, 8000);
+    if (bad.length) modal(`<h2>Liens non conformes</h2><p class="small">Ces étiquettes doivent être réimprimées :</p><ul>${bad.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
+  };
+  $('#etq-print', v).onclick = async () => {
+    const chosen = list.filter((e) => sel.has(e.id));
+    if (!chosen.length) return toast('Sélectionnez au moins un équipement.');
+    const inactive = chosen.filter((e) => e.qrDisabled);
+    if (inactive.length) {
+      toast('Impression bloquée : ' + inactive.length + ' QR désactivé(s). Réactivez-les ou retirez-les de la sélection.');
+      $('#etq-preview', v).innerHTML = '<div class="notice"><b>Étiquettes non imprimées :</b> ' + inactive.map((e) => esc(e.id)).join(', ') + '</div>';
+      return;
+    }
+    const fmt = PL.etqFormat || '24';
+    if (fmt === '1' && chosen.length === 1) return printLabel(chosen[0]);
+    printSheet(chosen, ETQ_FORMATS[fmt]);
+    try {
+      await api('POST', 'equipment/labels', { ids: chosen.map((e) => e.id), format: fmt });
+      await loadData();
+      toast(`${chosen.length} étiquette(s) imprimée(s) et enregistrée(s) dans le journal`, 6000);
+    } catch (err) { toast('Impression faite, enregistrement impossible : ' + err.message, 7000); }
+  };
+  sortableTables(v);
+};
+
+// Impression d'une planche : iframe isolée, pour ne pas dépendre des styles de l'écran.
+function printSheet(equips, fmt) {
+  const per = fmt.cols * fmt.rows;
+  const sheets = [];
+  for (let i = 0; i < equips.length; i += per) sheets.push(equips.slice(i, i + per));
+  const single = fmt.cols === 1 && fmt.rows === 1;
+  const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
+  const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
+        <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
+        <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
+        <div style="font-size:8pt;font-weight:900;font-family:'Courier New',monospace">${esc(e.id)}</div>
+      </div></div>`).join('')}</div>`).join('');
+  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquettes QR MIMOUNI</title><style>
+    @page{size:${single ? '50mm 30mm' : 'A4'};margin:${single ? '0' : '6mm'}}
+    body{margin:0;font-family:system-ui,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .sheet{break-after:page}
+    svg{width:100%;height:100%;display:block}
+  </style></head><body>${body}</body></html>`;
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(f);
+  f.onload = () => {
+    try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('Impression bloquée par le navigateur : ' + e.message); }
+    setTimeout(() => f.remove(), 60000);
+  };
+  f.srcdoc = html;
+}
+
+// ---------------- Preuves et traçabilité ----------------
+const PREUVE_ENTITIES = [['', 'Tous les objets'], ['équipement', 'Équipements'], ['chantier', 'Chantiers'], ['document', 'Documents'], ['courrier', 'Courriers'], ['maintenance', 'Maintenances'], ['technicien', 'Techniciens'], ['pointage', 'Pointages'], ['absence', 'Absences'], ['signalement', 'Signalements'], ['partage', 'Liens de délégation'], ['preuve', 'Preuves'], ['sauvegarde', 'Sauvegardes'], ['notification', 'Notifications'], ['rgpd', 'RGPD']];
+ROUTES.preuves = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La vérification des preuves est réservée à l\'administrateur.</p></div>'; return; }
+  let s = null;
+  try { s = await api('GET', 'preuves'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const from = PL.prFrom || todayISO().slice(0, 4) + '-01-01';
+  const to = PL.prTo || todayISO();
+  const entity = PL.prEntity || '';
+  const actor = PL.prActor || '';
+  v.innerHTML = `<div class="head"><div><h1>Preuves et traçabilité</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Le journal est chaîné : chaque entrée porte l'empreinte de son contenu et la référence de la précédente. Une modification ou une suppression casse la chaîne et devient visible ici.</p></div>
+    <div class="row"><button class="btn" id="pr-verify">${ICON.shield} Vérifier l'intégrité</button><button class="btn primary" id="pr-pack">${ICON.doc} Constituer un paquet de preuve</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(s.entries, 'Entrées du journal', '', '', { icon: 'list', sub: s.legacy ? s.legacy + ' antérieure(s) à la chaîne' : 'Toutes chaînées' })}
+    ${kpi(s.intact ? 'Intègre' : s.anomalies.length + ' anomalie(s)', 'État de la chaîne', s.intact ? 'ok' : 'red', '', { icon: s.intact ? 'check' : 'alert', sub: s.intact ? (s.ruptures.length ? s.ruptures.length + ' rupture(s) de maillon' : 'Aucune altération détectée') : 'Contenu altéré : à analyser' })}
+    ${kpi(s.firstAt ? fmtD(s.firstAt) : '–', 'Première entrée', '', '', { icon: 'clock', sub: s.lastAt ? 'Dernière : ' + fmtD(s.lastAt) : '' })}
+    ${kpi(s.byWho.length, 'Acteurs tracés', '', '', { icon: 'users', sub: s.byWho[0] ? s.byWho[0].key + ' : ' + s.byWho[0].count : '–' })}
+  </div>
+  ${(s.anomalies.length || s.ruptures.length) ? `<div class="card section" style="border-left:4px solid #E11D48"><h2>${ICON.alert} Points à analyser</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>Action</th><th>Nature</th><th>Entrée</th></tr></thead><tbody>${[...s.anomalies, ...s.ruptures].slice(0, 25).map((a) => `<tr><td class="small">${esc(fmtDT(a.at))}</td><td>${esc(a.action || '–')}</td><td><span class="pill ${a.type === 'empreinte' ? 'red' : 'orange'}">${a.type === 'empreinte' ? 'contenu altéré' : 'maillon rompu'}</span></td><td class="small">${esc(a.key)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted small">Un contenu altéré est grave : comparer avec la sauvegarde correspondante. Un maillon rompu peut venir d'une entrée antérieure au chaînage, d'une restauration de sauvegarde ou de deux écritures simultanées entre deux instances serveur. Dans ce dernier cas, aucune donnée n'est perdue : l'entrée reste lisible et son empreinte est valide.</p></div>` : ''}
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.list} Dernières actions</h2>
+      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Acteur</th><th>Action</th><th>Objet</th><th>Détail</th></tr></thead><tbody>
+      ${(s.last || []).map((e) => `<tr><td class="small">${esc(fmtDT(e.at))}</td><td class="small">${esc(e.who || '–')}</td><td class="small">${esc(e.action || '–')}</td><td class="small">${esc(e.entity || '')}${e.id ? ' · ' + esc(e.id) : ''}</td><td class="small">${esc(e.detail || '–')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Journal vide.</td></tr>'}
+      </tbody></table></div>
+    </div>
+    <div class="card"><h2>${ICON.user} Répartition</h2>
+      <h3 style="font-size:.9rem;margin:.4rem 0">Par acteur</h3>
+      <div class="list">${s.byWho.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+      <h3 style="font-size:.9rem;margin:.9rem 0 .4rem">Par objet</h3>
+      <div class="list">${s.byEntity.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+    </div>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Périmètre du paquet de preuve</h2>
+    <div class="toolbar"><label class="f" style="margin:0">Du<input class="inp" type="date" id="pr-from" value="${esc(from)}"></label>
+      <label class="f" style="margin:0">Au<input class="inp" type="date" id="pr-to" value="${esc(to)}"></label>
+      <select class="inp" id="pr-entity" aria-label="Objet">${PREUVE_ENTITIES.map(([k, l]) => `<option value="${esc(k)}" ${entity === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="pr-actor" placeholder="Acteur (identifiant)" value="${esc(actor)}"></div>
+    <p class="muted small">Le paquet contient les entrées de la période, l'état de la chaîne et l'identité de son auteur. Il est lui-même inscrit au journal.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Trace d'une fiche</h2>
+    <div class="toolbar"><select class="inp" id="tr-type">${PREUVE_ENTITIES.filter(([k]) => k && k !== 'preuve' && k !== 'sauvegarde' && k !== 'notification').map(([k, l]) => `<option value="${esc(k)}" ${k === 'équipement' ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="tr-id" placeholder="Identifiant exact (ex. EQ-AB12CD, DOC-123456)" style="flex:1">
+      <button class="btn dark" id="tr-go">Afficher la trace</button></div>
+    <div id="tr-out"></div>
+  </div>`;
+  const bindPr = (id, key) => { const el = $('#' + id, v); if (el) el.onchange = () => { PL[key] = el.value; render(); }; };
+  bindPr('pr-from', 'prFrom'); bindPr('pr-to', 'prTo'); bindPr('pr-entity', 'prEntity');
+  const ac = $('#pr-actor', v); if (ac) ac.onchange = () => { PL.prActor = ac.value; };
+  $('#pr-verify', v).onclick = async () => {
+    const btn = $('#pr-verify', v); btn.disabled = true;
+    try { const r = await api('GET', 'preuves/verify');
+      toast(r.intact ? `Contenus intègres : ${r.checked} entrées vérifiées${r.legacy ? ', ' + r.legacy + ' antérieure(s) au chaînage' : ''}${r.ruptures.length ? ', ' + r.ruptures.length + ' maillon(s) rompu(s)' : ''}.` : `${r.anomalies.length} contenu(s) altéré(s) : à analyser sans délai.`, 9000);
+      render();
+    } catch (err) { toast(err.message || 'Vérification impossible'); btn.disabled = false; }
+  };
+  $('#pr-pack', v).onclick = async () => {
+    if (from && to && from > to) return toast('La date de début doit précéder la date de fin.');
+    const btn = $('#pr-pack', v); btn.disabled = true;
+    try {
+    const qs = new URLSearchParams({ from, to });
+    if (entity) qs.set('entity', entity);
+    if (actor) qs.set('actor', actor);
+    const bundle = await api('GET', 'preuves/export?' + qs.toString());
+    download(`paquet-preuves-${todayISO()}.json`, new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+    const rows = [['Date', 'Acteur', 'Rôle', 'Action', 'Objet', 'Identifiant', 'Détail', 'Empreinte']];
+    bundle.entries.forEach((e) => rows.push([e.at, e.who, e.role, e.action, e.entity, e.id, e.detail, (e.hash || '').slice(0, 16)]));
+    download(`paquet-preuves-${todayISO()}.csv`, new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast(`${bundle.entries.length} entrée(s) exportée(s), contenus ${bundle.verification.intact ? 'intègres' : 'altérés'}`, 8000);
+    await preuvePDF(bundle);
+    } catch (err) { toast(err.message || 'Création du paquet impossible'); } finally { btn.disabled = false; }
+  };
+  $('#tr-go', v).onclick = async () => {
+    const type = $('#tr-type', v).value; const id = $('#tr-id', v).value.trim();
+    if (!id) return toast('Saisissez un identifiant.');
+    const out = $('#tr-out', v); out.innerHTML = '<p class="muted small">Recherche…</p>';
+    try {
+      const r = await api('GET', 'preuves/trace/' + encodeURIComponent(type) + '/' + encodeURIComponent(id));
+      out.innerHTML = r.entries.length ? `<p class="muted small">${r.entries.length} action(s) sur ${esc(type)} ${esc(id)}</p><div class="list">${r.entries.slice().reverse().map((e) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(e.action)}</b><br><span class="muted small">${esc(fmtDT(e.at))} · ${esc(e.who || '–')}${e.detail ? ' · ' + esc(e.detail) : ''}</span></span><span class="pill">${esc((e.hash || '').slice(0, 8) || 'hors chaîne')}</span></div>`).join('')}</div>` : `<div class="empty">Aucune action trouvée pour cet identifiant.</div>`;
+    } catch (err) { out.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+  };
+};
+async function preuvePDF(bundle) {
+  try {
+    await loadScript('/vendor/jspdf.umd.min.js');
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, M = 15; let y = 0;
+    doc.setFillColor(17, 17, 17); doc.rect(0, 0, W, 24, 'F');
+    doc.setFillColor(200, 16, 46); doc.rect(0, 24, W, 2, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
+    doc.text('MIMOUNI INDUSTRIEL ÉLECTRICITÉ', M, 12);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('Attestation de traçabilité', M, 18.5);
+    doc.setTextColor(17, 17, 17); y = 34;
+    doc.setFontSize(10);
+    doc.text('Paquet de preuve établi le ' + new Date().toLocaleString('fr-FR'), M, y); y += 7;
+    doc.text('Période : ' + (bundle.criteria.from || 'origine') + ' au ' + (bundle.criteria.to || 'aujourd\'hui'), M, y); y += 7;
+    doc.text('Objet : ' + (bundle.criteria.entity || 'tous les objets') + ' · Acteur : ' + (bundle.criteria.actor || 'tous'), M, y); y += 10;
+    doc.setFont('helvetica', 'bold');
+    doc.text(bundle.verification.intact ? 'Chaîne d\'intégrité : INTÈGRE' : 'Chaîne d\'intégrité : ANOMALIES DÉTECTÉES', M, y); y += 7;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    doc.text(bundle.verification.checked + ' entrées vérifiées, ' + bundle.verification.legacy + ' antérieure(s) au chaînage, ' + bundle.verification.anomalies.length + ' anomalie(s).', M, y); y += 10;
+    doc.text('Extrait des dernières entrées :', M, y); y += 6;
+    doc.setFontSize(8);
+    bundle.entries.slice(-28).forEach((e) => {
+      if (y > 275) { doc.addPage(); y = 20; }
+      doc.text(String(e.at || '').slice(0, 16) + '  ' + String(e.who || '').slice(0, 18) + '  ' + String(e.action || '').slice(0, 46), M, y); y += 5;
+    });
+    if (y > 250) { doc.addPage(); y = 20; }
+    doc.setFontSize(8); doc.setTextColor(90, 90, 90);
+    doc.text('Document généré automatiquement à partir du journal chaîné. Il ne remplace pas une preuve judiciaire contradictoire.', M, 285);
+    doc.save(`attestation-tracabilite-${todayISO()}.pdf`);
+  } catch (e) { toast('PDF non généré : ' + e.message); }
+}
+[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
+    if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) {
+      b.disabled = true;
+      try { await rejectedRemove(b.dataset.rjDrop); render(); }
+      catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
+    }
+  }));
+  $('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+    const x = find(b.dataset.rjFix);
+    if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
+    if (x.kind === 'pointage') return sheetForm(x.body, { clientId: x.body.clientId, onDone: async () => { await rejectedRemove(x.qid); render(); } });
+    const skip = ['clientId', 'offline', 'photos', 'baseUpdatedAt', 'clientAt', 'lines', 'correctsId'];
+    const keys = Object.keys(x.body).filter((k) => !skip.includes(k) && ['string', 'number'].includes(typeof x.body[k]));
+    formModal({ title: 'Corriger : ' + x.label, intro: `<p class="err small">Motif du refus : ${esc(x.error)}</p>`, submitLabel: 'Renvoyer', fields: keys.map((k) => ({ name: k, label: k, value: x.body[k], type: typeof x.body[k] === 'number' ? 'number' : 'text' })),
+      onSubmit: async (vals) => { const body = { ...x.body }; keys.forEach((k) => { body[k] = typeof x.body[k] === 'number' ? Number(vals[k]) : vals[k]; }); await resend(x, body); render(); } });
+  }));
+};
+
+ROUTES.profil = async (v) => {
+  v.innerHTML = `<div class="head"><h1>Mon profil</h1></div><div class="card"><table><tr><th>Nom</th><td>${esc(S.me.name)}</td></tr><tr><th>Identifiant</th><td>${esc(S.me.login)}</td></tr><tr><th>Rôle</th><td>${esc(ROLE_LABEL[S.me.role])}</td></tr><tr><th>Version</th><td>${APP_VERSION}</td></tr></table>
+  <div class="row" style="margin-top:.8rem"><button class="btn" id="pw">Changer mon mot de passe</button><button class="btn" id="out">Se déconnecter</button></div></div>`;
+  $('#pw', v).onclick = () => formModal({ title: 'Changer mon mot de passe', fields: [{ name: 'current', label: 'Mot de passe actuel', type: 'password', required: true, autocomplete: 'current-password' }, { name: 'next', label: 'Nouveau mot de passe (10 caractères min.)', type: 'password', required: true, autocomplete: 'new-password' }], onSubmit: async (vals) => { const r = await api('POST', 'me/password', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); toast('Mot de passe changé'); } });
+  $('#out', v).onclick = () => logout();
+  const mfaBox = document.createElement('div'); mfaBox.className = 'card section';
+  mfaBox.innerHTML = `<h2>${ICON.shield} Double authentification</h2><p class="muted small">${S.me.mfa ? 'Active : un code à 6 chiffres est demandé à chaque connexion.' : 'Non active. Recommandé pour les comptes administrateur et chef d\'équipe.'}</p><button class="btn ${S.me.mfa ? '' : 'primary'}" id="mfa-btn">${S.me.mfa ? 'Désactiver' : 'Activer'}</button>`;
+  v.appendChild(mfaBox);
+  $('#mfa-btn', v).onclick = async () => {
+    try {
+      if (S.me.mfa) return formModal({ title: 'Désactiver la double authentification', fields: [{ name: 'password', label: 'Mot de passe', type: 'password', required: true }, { name: 'code', label: 'Code actuel (6 chiffres)', required: true }], onSubmit: async (vals) => { const r = await api('POST', 'me/mfa/disable', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); S.me.mfa = false; toast('Double authentification désactivée'); render(); } });
+      const r = await api('POST', 'me/mfa/setup');
+      modal(`<h2>Activer la double authentification</h2><p class="small">Scannez ce QR code avec une application d'authentification (Google Authenticator, Microsoft Authenticator, Aegis…), ou saisissez la clé : <b>${esc(r.secret)}</b></p><div style="max-width:220px;margin:auto">${qrSVG(r.uri, 4)}</div><form id="mfa-form"><label class="f">Code à 6 chiffres<input name="code" inputmode="numeric" maxlength="6" required></label><p class="err" data-err></p><div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Activer</button></div></form>`, (root, close) => { $('#mfa-form', root).onsubmit = async (e) => { e.preventDefault(); try { await api('POST', 'me/mfa/enable', { code: e.target.code.value.trim() }); S.me.mfa = true; toast('Double authentification activée'); close(); render(); } catch (er) { $('[data-err]', root).textContent = er.message; } }; });
+    } catch (e) { toast(e.message); }
+  };
+};
+ROUTES.plus = async (v) => {
+  const DESCR = { '#/pointage': 'Saisir et valider les heures', '#/materiel': 'Équipements et interventions', '#/techniciens': 'Fiches, habilitations, rôles', '#/absences': 'Congés, arrêts, disponibilité', '#/rapports': 'Synthèses et exports', '#/alertes': 'Habilitations et retards', '#/journal': "Historique des actions", '#/reglages': 'Entreprise, données, sauvegardes', '#/scanner': 'Identifier un équipement', '#/planning': 'Affectations de la semaine', '#/chantiers': 'Tous les chantiers', '#/vehicules': 'Flotte, affectations, contrôles', '#/habilitations': 'Matrice électrique et nucléaire', '#/temps': 'Heures par mois, site et chantier', '#/sites': 'Tous les sites et leurs indicateurs', '#/documents': 'Bibliothèque technique et sécurité', '#/courriers': 'Envois, réceptions et accusés', '#/maintenance': 'Maintenances, contrôles, signalements' };
+  const items = navItems().filter(([href]) => !['#/', '#/chantiers', '#/planning', '#/scanner'].includes(href));
+  v.innerHTML = `<div class="head"><h1>Plus</h1><span class="muted small">${esc(S.me.name)} · ${esc(ROLE_LABEL[S.me.role])}</span></div>
+  <div class="grid g2">
+    <div class="card"><h2>${ICON.menu} Toutes les sections</h2>
+      <div class="tiles" style="margin-top:.8rem">${items.map(([href, ic, lab]) => `<a href="${href}">${ICON[ic]}<span>${esc(lab)}</span>${DESCR[href] ? `<span class="muted small" style="font-weight:500">${esc(DESCR[href])}</span>` : ''}</a>`).join('')}</div>
+    </div>
+    <div class="card"><h2>${ICON.user} Mon compte</h2>
+      <div class="list" style="margin-top:.5rem">
+        <a class="item" href="#/profil" style="text-decoration:none;color:inherit"><span><b>${esc(S.me.name)}</b><br><span class="muted small">${esc(ROLE_LABEL[S.me.role])}</span></span><span class="pill">Profil</span></a>
+        <div class="item"><span><b>Version</b><br><span class="muted small">Application de gestion MIMOUNI</span></span></div>
+        <div class="item"><span><b>Connexion</b><br><span class="muted small" data-net-label>En ligne</span></span><span class="dot" data-net-dot></span></div>
+      </div>
+      <button class="btn bigbtn" id="plus-logout" style="margin-top:1rem">${ICON.logout} Se déconnecter</button>
+    </div>
+  </div>`;
+  const b = $('#plus-logout'); if (b) b.onclick = () => logout();
+  paintStatus();
+};
+
+// ---------------- RGPD et outils DPO ----------------
+const rgpdDate = (d) => (d ? fmtD(d) : '–');
+ROUTES.rgpd = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>Le registre RGPD est réservé à l\'administrateur / DPO.</p></div>'; return; }
+  let treatments = [], requests = [], settings = { dpo: {}, processors: [] };
+  try {
+    [treatments, requests, settings] = await Promise.all([
+      api('GET', 'rgpd/treatments'), api('GET', 'rgpd/requests'), api('GET', 'rgpd/settings'),
+    ]);
+  } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+
+  const today = todayISO();
+  const warnsOf = (t) => {
+    const w = [];
+    if (!t.reviewAt) w.push('Revue non planifiée');
+    else if (t.reviewAt < today) w.push('Revue en retard');
+    if (t.risk === 'Élevé' && !t.aipd) w.push('AIPD à réaliser');
+    if (/hors\s*ue|etats?-unis|usa|inde|chine/i.test(t.transfers || '')) w.push('Transfert hors UE');
+    if (!t.owner) w.push('Responsable non désigné');
+    return w;
+  };
+  const lateReq = (r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status) && r.dueAt && r.dueAt < today;
+  const openReq = requests.filter((r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status));
+  const warnList = treatments.map((t) => ({ t, w: warnsOf(t) })).filter((x) => x.w.length);
+  const dpo = settings.dpo || {};
+  const processors = settings.processors || [];
+
+  v.innerHTML = `<div class="head">
+    <div><h1>Registre RGPD &amp; outils DPO <span class="muted small">(${treatments.length} traitements · ${requests.length} demandes)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Registre des activités de traitement (article 30), demandes d'exercice de droits et suivi des sous-traitants. Registre interne : à faire valider par votre conseil juridique.</p></div>
+    <div class="row"><button class="btn" id="rgpd-export">${ICON.doc} Export du registre</button><button class="btn primary" id="rgpd-new">${ICON.plus} Nouveau traitement</button></div>
+  </div>
+  <div class="grid g4 section">
+    ${kpi(treatments.filter((t) => t.status === 'Actif').length, 'Traitements actifs', '', '', { icon: 'shield', sub: `${processors.length} sous-traitants déclarés` })}
+    ${kpi(warnList.length, 'Points de vigilance', warnList.length ? 'warn' : 'ok', '', { icon: 'alert', sub: 'Revues, AIPD, transferts' })}
+    ${kpi(openReq.length, 'Demandes en cours', openReq.length ? 'warn' : 'ok', '', { icon: 'users', sub: 'Délai de réponse : 1 mois' })}
+    ${kpi(openReq.filter(lateReq).length, 'Demandes en retard', openReq.some(lateReq) ? 'red' : 'ok', '', { icon: 'clock', sub: 'Échéance dépassée' })}
+  </div>
+
+  <div class="card section">
+    <div class="head"><h2>${ICON.shield} Registre des traitements</h2><span class="muted small">Un traitement est archivé, jamais supprimé.</span></div>
+    <div class="table-wrap"><table data-sort><thead><tr><th>Traitement</th><th>Base légale</th><th>Personnes</th><th>Conservation</th><th>Risque</th><th>Revue</th><th>Statut</th><th>Vigilance</th><th data-nosort></th></tr></thead><tbody>
+    ${treatments.map((t) => `<tr>
+      <td><b>${esc(t.name)}</b><br><span class="muted small">${esc(t.purpose).slice(0, 90)}</span></td>
+      <td class="small">${esc(t.base || '–')}</td>
+      <td class="small">${esc(t.subjects || '–')}</td>
+      <td class="small">${esc(t.retention || '–')}</td>
+      <td>${`<span class="pill ${t.risk === 'Élevé' ? 'red' : t.risk === 'Moyen' ? 'orange' : 'green'}">${esc(t.risk || 'Faible')}</span>`}</td>
+      <td class="small">${rgpdDate(t.reviewAt)}${t.reviewAt && t.reviewAt < today ? ' <span class="pill red">retard</span>' : ''}</td>
+      <td>${`<span class="pill ${t.status === 'Actif' ? 'green' : t.status === 'À réviser' ? 'orange' : ''}">${esc(t.status)}</span>`}</td>
+      <td class="small">${warnsOf(t).map((w) => `<span class="pill orange">${esc(w)}</span>`).join(' ') || '<span class="pill green">À jour</span>'}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-rgpd-edit="${esc(t.id)}">Ouvrir</button><button class="btn sm" data-rgpd-review="${esc(t.id)}">Revue</button></div></td>
+    </tr>`).join('') || `<tr><td colspan="9"><div class="empty">Aucun traitement au registre. Commencez par les plus évidents : paie, pointage, habilitations, dosage, vidéosurveillance.</div></td></tr>`}
+    </tbody></table></div>
+  </div>
+
+  <div class="grid g23 section">
+    <div class="card">
+      <div class="head"><h2>${ICON.users} Demandes d'exercice de droits</h2><button class="btn primary sm" id="rgpd-req-new">+ Enregistrer une demande</button></div>
+      <div class="table-wrap"><table data-sort><thead><tr><th>Reçue</th><th>Type</th><th>Personne</th><th>Échéance</th><th>Statut</th><th>Décision</th><th data-nosort></th></tr></thead><tbody>
+      ${requests.map((r) => `<tr>
+        <td class="small">${rgpdDate(r.receivedAt)}</td><td><b>${esc(r.type)}</b></td><td class="small">${esc(r.person)}${r.personRef ? `<br><span class="muted small">${esc(r.personRef)}</span>` : ''}</td>
+        <td class="small">${rgpdDate(r.dueAt)}${lateReq(r) ? ' <span class="pill red">en retard</span>' : (!['Traitée', 'Refusée', 'Clôturée'].includes(r.status) ? (r.dueAt ? ' <span class="pill orange">J-' + daysUntil(r.dueAt) + '</span>' : ' <span class="pill orange">Échéance à définir</span>') : '')}</td>
+        <td>${`<span class="pill ${['Traitée', 'Clôturée'].includes(r.status) ? 'green' : r.status === 'Refusée' ? 'red' : 'orange'}">${esc(r.status)}</span>`}</td>
+        <td class="small">${esc(r.decision || '–')}</td>
+        <td><button class="btn sm" data-rgpd-req="${esc(r.id)}">Traiter</button></td>
+      </tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucune demande enregistrée.</div></td></tr>`}
+      </tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>${ICON.user} Délégué à la protection des données</h2>
+      <table style="margin-top:.5rem"><tr><th>DPO</th><td>${dpo.name ? esc(dpo.name) : '<span class="muted">Non désigné</span>'}</td></tr>
+      <tr><th>Contact</th><td>${dpo.email ? esc(dpo.email) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Relais interne</th><td>${dpo.delegateName ? esc(dpo.delegateName) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Autorité de contrôle</th><td>${esc(dpo.supervisoryAuthority || 'CNIL')}</td></tr></table>
+      <button class="btn" id="rgpd-dpo" style="margin-top:.6rem">Modifier les coordonnées et sous-traitants</button>
+      <p class="muted small" style="margin-top:.6rem">Sous-traitants (article 28) : ${processors.length ? processors.map((p) => esc(p.name) + (p.country ? ' (' + esc(p.country) + ')' : '')).join(' · ') : '<span class="muted">aucun déclaré</span>'}</p>
+    </div>
+  </div>`;
+
+  const tOpen = (t) => formModal({
+    title: t ? 'Traitement : ' + t.name : 'Nouveau traitement',
+    intro: '<p class="muted small">Renseignez la finalité, la base légale, les données et la durée de conservation. Une AIPD est nécessaire pour les traitements à risque élevé.</p>',
+    fields: [
+      { name: 'name', label: 'Nom du traitement', required: true, value: t?.name, placeholder: 'Paie et gestion du personnel' },
+      { name: 'purpose', label: 'Finalité (pourquoi ces données ?)', type: 'textarea', required: true, value: t?.purpose },
+      { name: 'base', label: 'Base légale', type: 'select', options: ['Contrat de travail', 'Obligation légale', 'Intérêt légitime', 'Consentement', 'Mission d\'intérêt public', 'Exécution d\'un contrat'], value: t?.base || 'Obligation légale' },
+      { name: 'subjects', label: 'Personnes concernées', value: t?.subjects, placeholder: 'Salariés, intérimaires, sous-traitants' },
+      { name: 'categories', label: 'Catégories de données', type: 'textarea', value: t?.categories, placeholder: 'Identité, coordonnées, contrat, pointage, habilitations' },
+      { name: 'recipients', label: 'Destinataires internes / externes', value: t?.recipients },
+      { name: 'processors', label: 'Sous-traitants (noms)', value: t?.processors, placeholder: 'Hébergeur, cabinet comptable' },
+      { name: 'retention', label: 'Durée de conservation', required: true, value: t?.retention, placeholder: '5 ans après la fin du contrat' },
+      { name: 'security', label: 'Mesures de sécurité', type: 'textarea', value: t?.security, placeholder: 'Comptes nominatifs, droits par rôle, journalisation, sauvegardes, chiffrement en transit' },
+      { name: 'transfers', label: 'Transferts hors Union européenne', value: t?.transfers },
+      { name: 'risk', label: 'Niveau de risque', type: 'select', options: ['Faible', 'Moyen', 'Élevé'], value: t?.risk || 'Faible' },
+      { name: 'aipd', label: 'Analyse d\'impact (AIPD) réalisée', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: t?.aipd ? '1' : '0' },
+      { name: 'owner', label: 'Responsable du traitement / DPO', value: t?.owner },
+      { name: 'reviewAt', label: 'Prochaine revue', type: 'date', value: t?.reviewAt },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Actif', 'À réviser', 'Archivé'], value: t?.status || 'Actif' },
+    ],
+    submitLabel: t ? 'Enregistrer' : 'Créer le traitement',
+    onSubmit: async (vals) => {
+      if (t) await api('PUT', 'rgpd/treatments/' + t.id, vals);
+      else await api('POST', 'rgpd/treatments', vals);
+      toast(t ? 'Traitement mis à jour' : 'Traitement ajouté au registre');
+      await render();
+    },
+  });
+  const rOpen = (r) => formModal({
+    title: r ? 'Demande de ' + r.type + ' – ' + r.person : 'Enregistrer une demande de droits',
+    intro: '<p class="muted small">Toute demande doit être traitée dans un délai d\'un mois. La décision et sa justification sont conservées.</p>',
+    fields: [
+      { name: 'type', label: 'Type de demande', type: 'select', options: ['Accès', 'Rectification', 'Effacement', 'Limitation', 'Opposition', 'Portabilité'], value: r?.type || 'Accès' },
+      { name: 'person', label: 'Personne concernée (nom ou référence)', required: true, value: r?.person },
+      { name: 'personRef', label: 'Référence interne (identifiant, fiche)', value: r?.personRef },
+      { name: 'channel', label: 'Reçue par', type: 'select', options: ['Email', 'Courrier', 'Téléphone', 'Sur place', 'Formulaire'], value: r?.channel || 'Email' },
+      { name: 'receivedAt', label: 'Date de réception', type: 'date', value: r?.receivedAt || todayISO() },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Reçue', 'En cours', 'Traitée', 'Refusée', 'Clôturée'], value: r?.status || 'Reçue' },
+      { name: 'decision', label: 'Décision / réponse apportée', type: 'textarea', value: r?.decision },
+      { name: 'proof', label: 'Preuve (référence du courrier, capture, export)', value: r?.proof },
+      { name: 'notes', label: 'Notes internes', type: 'textarea', value: r?.notes },
+    ],
+    submitLabel: r ? 'Mettre à jour' : 'Enregistrer la demande',
+    onSubmit: async (vals) => {
+      if (r) await api('PUT', 'rgpd/requests/' + r.id, vals);
+      else await api('POST', 'rgpd/requests', vals);
+      toast(r ? 'Demande mise à jour' : 'Demande enregistrée');
+      await render();
+    },
+  });
+
+  const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
+  $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
+  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
+    b.disabled = true;
+    try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
+    catch (err) { toast(err.message || 'Revue impossible'); b.disabled = false; }
+  }));
+  const nq = $('#rgpd-req-new', v); if (nq) nq.onclick = () => rOpen(null);
+  $$('[data-rgpd-req]', v).forEach((b) => (b.onclick = () => { const r = requests.find((x) => x.id === b.dataset.rgpdReq); if (r) rOpen(r); }));
+  $('#rgpd-dpo', v).onclick = () => {
+    const box = document.createElement('div');
+    box.innerHTML = (processors.length ? processors : [{ name: '', purpose: '', country: '', guarantee: '' }]).map((p, i) => `<div class="proc" data-i="${i}" style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.5rem">
+      <input class="inp" data-p="name" placeholder="Nom du sous-traitant" value="${esc(p.name || '')}">
+      <input class="inp" data-p="purpose" placeholder="Prestation" value="${esc(p.purpose || '')}">
+      <input class="inp" data-p="country" placeholder="Pays d'hébergement" value="${esc(p.country || '')}">
+      <input class="inp" data-p="guarantee" placeholder="Garanties (contrat, clauses types)" value="${esc(p.guarantee || '')}">
+    </div>`).join('');
+    modal(`<h2>DPO et sous-traitants</h2><form id="dpo-form">
+      <label class="f">Nom du DPO<input name="name" value="${esc(dpo.name || '')}"></label>
+      <label class="f">Email du DPO<input name="email" type="email" value="${esc(dpo.email || '')}"></label>
+      <label class="f">Téléphone<input name="phone" value="${esc(dpo.phone || '')}"></label>
+      <label class="f">Adresse<input name="address" value="${esc(dpo.address || '')}"></label>
+      <label class="f">Relais interne (nom)<input name="delegateName" value="${esc(dpo.delegateName || '')}"></label>
+      <label class="f">Email du relais<input name="delegateEmail" type="email" value="${esc(dpo.delegateEmail || '')}"></label>
+      <label class="f">Autorité de contrôle<input name="supervisoryAuthority" value="${esc(dpo.supervisoryAuthority || 'CNIL')}"></label>
+      <label class="f">Lien vers le registre publié (facultatif)<input name="registryUrl" value="${esc(dpo.registryUrl || '')}"></label>
+      <div class="f"><b class="small">Sous-traitants (article 28)</b>${box.innerHTML}</div>
+      <p class="small muted">Un sous-traitant doit offrir des garanties suffisantes : contrat écrit, sécurité, confidentialité, assistance et restitution/suppression des données.</p>
+      <p class="err" data-err></p>
+      <div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
+    </form>`, (root, close) => {
+      $('#dpo-form', root).onsubmit = async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const dpoNext = {}; ['name', 'email', 'phone', 'address', 'delegateName', 'delegateEmail', 'supervisoryAuthority', 'registryUrl'].forEach((k) => { dpoNext[k] = f.elements[k].value.trim(); });
+        const list = $$('.proc', f).map((row) => { const o = {}; $$('[data-p]', row).forEach((i) => { o[i.dataset.p] = i.value.trim(); }); return o; }).filter((p) => p.name);
+        const submit = f.querySelector('[type=submit]'); if (submit) submit.disabled = true;
+        try { await api('PUT', 'rgpd/settings', { dpo: dpoNext, processors: list }); toast('Coordonnées DPO enregistrées'); close(); render(); }
+        catch (err) { $('[data-err]', root).textContent = err.message; if (submit) submit.disabled = false; }
+      };
+    });
+  };
+  $('#rgpd-export', v).onclick = async () => {
+    const btn = $('#rgpd-export', v); btn.disabled = true;
+    try {
+    const data = await api('GET', 'rgpd/export');
+    download('registre-rgpd-' + todayISO() + '.json', new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const rows = [['Traitement', 'Finalité', 'Base légale', 'Personnes', 'Données', 'Destinataires', 'Sous-traitants', 'Conservation', 'Sécurité', 'Transferts', 'Risque', 'AIPD', 'Responsable', 'Revue', 'Statut']];
+    treatments.forEach((t) => rows.push([t.name, t.purpose, t.base, t.subjects, t.categories, t.recipients, t.processors, t.retention, t.security, t.transfers, t.risk, t.aipd ? 'Oui' : 'Non', t.owner, t.reviewAt, t.status]));
+    download('registre-traitements-' + todayISO() + '.csv', new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast('Registre exporté (JSON et CSV)');
+    } catch (err) { toast(err.message || 'Export impossible'); } finally { btn.disabled = false; }
+  };
+  sortableTables(v);
+};
+
+// ---------------- Délégation d'accès par lien ----------------
+ROUTES.partages = async (v) => {
+  if (isTech()) { v.innerHTML = '<div class="card"><p>Les liens de délégation sont réservés à l\'encadrement.</p></div>'; return; }
+  let shares = [];
+  try { shares = await api('GET', 'shares'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const today = todayISO();
+  const state = (s) => s.revokedAt ? 'Révoqué' : (s.expiresAt && s.expiresAt < today ? 'Expiré' : (s.maxUses && s.uses >= s.maxUses ? 'Épuisé' : 'Actif'));
+  const active = shares.filter((s) => state(s) === 'Actif').length;
+  v.innerHTML = `<div class="head"><div><h1>Délégation d'accès par lien</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Un lien donne accès à une seule fiche, en lecture seule, avec une durée et un nombre d'ouvertures limités. Aucun compte n'est créé et le lien se révoque à tout moment.</p></div>
+    <button class="btn primary" id="share-new">${ICON.plus} Créer un lien</button></div>
+  <div class="grid g4 section">
+    ${kpi(shares.length, 'Liens créés', '', '', { icon: 'send', sub: 'Toutes périodes' })}
+    ${kpi(active, 'Liens actifs', active ? 'ok' : '', '', { icon: 'check', sub: 'Utilisables maintenant' })}
+    ${kpi(shares.reduce((n, s) => n + (s.uses || 0), 0), 'Ouvertures', '', '', { icon: 'activity', sub: 'Consultations par lien' })}
+    ${kpi(shares.filter((s) => s.revokedAt).length, 'Révoqués', '', '', { icon: 'shield', sub: 'Accès coupés' })}
+  </div>
+  <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Fiche</th><th>Destinataire</th><th>Créé le</th><th>Expire le</th><th>Ouvertures</th><th>État</th><th data-nosort></th></tr></thead><tbody>
+  ${shares.map((s) => `<tr><td><b>${esc(s.label)}</b><br><span class="muted small">${esc(s.resource)} · ${esc(s.resourceId)}</span></td>
+    <td class="small">${esc(s.recipient || '–')}${s.note ? `<br><span class="muted small">${esc(s.note)}</span>` : ''}</td>
+    <td class="small">${fmtDT(s.createdAt)}</td><td class="small">${rgpdDate(s.expiresAt)}</td>
+    <td class="small">${s.uses || 0} / ${s.maxUses || '∞'}</td>
+    <td>${`<span class="pill ${state(s) === 'Actif' ? 'green' : state(s) === 'Révoqué' ? 'red' : 'orange'}">${state(s)}</span>`}</td>
+    <td><div class="row" style="gap:.3rem"><button class="btn sm" data-copy="${esc(s.token)}">Copier</button><button class="btn sm" data-open="${esc(s.token)}">Ouvrir</button>${!s.revokedAt ? `<button class="btn sm" data-revoke="${esc(s.token)}">Révoquer</button>` : ''}</div></td></tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucun lien. Créez-en un pour transmettre une fiche à un client, un exploitant ou un contrôleur sans lui donner de compte.</div></td></tr>`}
+  </tbody></table></div></div>`;
+
+  const linkOf = (t) => location.origin + '/partage?t=' + encodeURIComponent(t);
+  const copy = async (t) => {
+    const url = linkOf(t);
+    try { await navigator.clipboard.writeText(url); toast('Lien copié : ' + url, 6000); }
+    catch { modal(`<h2>Lien de délégation</h2><p class="small">Copiez ce lien et transmettez-le au destinataire :</p><input class="inp" value="${esc(url)}" readonly onclick="this.select()">`); }
+  };
+  const newShare = async () => {
+    let equipment = [], chantiers = [], documents = [];
+    try {
+      [equipment, chantiers, documents] = await Promise.all([
+        api('GET', 'equipment').catch(() => DF().equipment || []),
+        Promise.resolve(DF().chantiers || []),
+        Promise.resolve(DF().documents || []),
+      ]);
+    } catch { /* */ }
+    const options = [
+      ...((chantiers || []).map((c) => ['chantier:' + c.id, 'Chantier — ' + c.name])),
+      ...((equipment || []).map((e) => ['equipement:' + e.id, 'Équipement — ' + e.name + ' (' + e.id + ')'])),
+      ...((documents || []).map((d) => ['document:' + d.id, 'Document — ' + d.title + (d.ref ? ' (' + d.ref + ')' : '')])),
+    ];
+    if (!options.length) { toast('Aucune fiche disponible à partager. Ajoutez d’abord un chantier, un équipement ou un document.'); return; }
+    formModal({
+      title: 'Créer un lien de délégation',
+      intro: '<p class="muted small">Le destinataire voit uniquement la fiche choisie, sans données personnelles sensibles ni montants. Le lien expire et se révoque.</p>',
+      fields: [
+        { name: 'fiche', label: 'Fiche à partager', type: 'select', options, required: true },
+        { name: 'recipient', label: 'Destinataire (nom / organisme)', value: '', placeholder: 'Client, exploitant réseau, contrôleur…' },
+        { name: 'days', label: 'Durée de validité (jours)', type: 'number', min: 1, max: 365, value: 7 },
+        { name: 'maxUses', label: 'Nombre maximum d\'ouvertures', type: 'number', min: 1, max: 500, value: 25 },
+        { name: 'note', label: 'Message pour le destinataire', type: 'textarea' },
+      ],
+      submitLabel: 'Créer le lien',
+      onSubmit: async (vals) => {
+        const [resource, resourceId] = String(vals.fiche).split(':');
+        const r = await api('POST', 'shares', { resource, resourceId, recipient: vals.recipient, days: vals.days, maxUses: vals.maxUses, note: vals.note });
+        await copy(r.token); render();
+      },
+    });
+  };
+  $('#share-new', v).onclick = newShare;
+  $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
+  $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
+  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
+    b.disabled = true;
+    try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
+    catch (err) { toast(err.message || 'Révocation impossible'); b.disabled = false; }
+  }));
+  sortableTables(v);
+};
+
+// ---------------- Stockage et synchronisation ----------------
+ROUTES.stockage = async (v) => {
+  let est = null;
+  try { est = await navigator.storage.estimate(); } catch { est = null; }
+  let cachesCount = 0, cacheBytes = 0;
+  try {
+    const names = await caches.keys();
+    cachesCount = names.length;
+    for (const n of names) { const c = await caches.open(n); const keys = await c.keys(); cacheBytes += keys.length; }
+  } catch { /* */ }
+  let server = null;
+  if (isAdmin()) { try { server = await api('GET', 'stats/storage'); } catch { server = null; } }
+  const mb = (b) => b == null ? '–' : (b > 1048576 ? (b / 1048576).toFixed(1) + ' Mo' : Math.round(b / 1024) + ' Ko');
+  const used = est ? est.usage : null, quota = est ? est.quota : null;
+  const pct = used && quota ? Math.min(100, (used / quota) * 100) : 0;
+  const queue = S.queue || [];
+  const last = S.lastSync ? fmtDT(S.lastSync) : '–';
+  const top = server ? Object.entries(server.collections || {}).sort((a, b) => (b[1]?.bytes || 0) - (a[1]?.bytes || 0)).slice(0, 8) : [];
+  v.innerHTML = `<div class="head"><div><h1>Stockage et synchronisation</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Ce que l'appareil garde hors ligne, ce qui attend l'envoi et ce que le serveur contient réellement.</p></div>
+    <button class="btn primary" id="sync-now">${ICON.activity} Synchroniser maintenant</button></div>
+  <div class="grid g4 section">
+    ${kpi(mb(used), 'Données locales', pct > 85 ? 'warn' : '', '', { icon: 'box', sub: quota ? 'sur ' + mb(quota) + ' disponibles' : 'estimation indisponible' })}
+    ${kpi(queue.length, 'En attente d\'envoi', queue.length ? 'warn' : 'ok', '', { icon: 'clock', sub: queue.length ? 'Hors ligne ou non confirmé' : 'Tout est envoyé' })}
+    ${kpi((S.rejected || []).length, 'Envois refusés', (S.rejected || []).length ? 'red' : 'ok', '#/envois', { icon: 'alert', sub: 'À vérifier un par un' })}
+    ${kpi(server ? server.totalRecords : '–', 'Fiches sur le serveur', '', '', { icon: 'globe', sub: server ? mb(server.totalBytes) + ' de données' : 'Réservé à l\'administrateur' })}
+  </div>
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.box} Espace de l'appareil</h2>
+      <p class="muted small" style="margin:-.3rem 0 .9rem">Cache de l'application, copies hors ligne et file d'attente.</p>
+      <div class="bar" style="height:10px;background:#E8EEF7;border-radius:99px;overflow:hidden"><div style="height:100%;width:${pct.toFixed(1)}%;background:${pct > 85 ? '#E11D48' : '#2563EB'}"></div></div>
+      <p class="small" style="margin:.5rem 0 0">${used != null ? mb(used) + ' utilisés (' + pct.toFixed(1) + ' % du quota)' : 'Le navigateur ne fournit pas d\'estimation.'}</p>
+      <table style="margin-top:.8rem"><tr><th>Dernière synchronisation</th><td>${esc(last)}</td></tr>
+      <tr><th>File d'attente</th><td>${queue.length} action${queue.length > 1 ? 's' : ''}</td></tr>
+      <tr><th>Envois refusés</th><td>${(S.rejected || []).length}</td></tr>
+      <tr><th>Cache service worker</th><td>${cachesCount} espace${cachesCount > 1 ? 's' : ''} · ${cacheBytes} ressources</td></tr>
+      <tr><th>Mode</th><td>${navigator.onLine ? 'En ligne' : 'Hors ligne'}</td></tr></table>
+      <div class="row" style="margin-top:.8rem"><button class="btn" id="queue-detail">Voir la file d'attente</button><button class="btn" id="clear-local">Vider la copie locale</button></div>
+      <p class="muted small" style="margin-top:.6rem">La copie locale sert uniquement au hors ligne. La vider ne supprime aucune donnée du serveur ; reconnectez-vous pour la reconstituer.</p>
+    </div>
+    <div class="card"><h2>${ICON.globe} Volumétrie serveur</h2>
+      ${server ? `<p class="muted small" style="margin:-.3rem 0 .9rem">Mesurée le ${fmtDT(server.checkedAt)} : ${server.totalRecords} fiches, ${mb(server.totalBytes)}, ${server.historyEntries} entrées d'historique, ${server.photos} photos, ${server.backups} sauvegardes.</p>
+      <div class="list">${top.map(([c, x]) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(c)}</b><br><span class="muted small">${x.count} fiche${x.count > 1 ? 's' : ''}</span></span><span class="small">${mb(x.bytes)}</span></div>`).join('')}</div>
+      <p class="muted small">Les photos et l'historique sont stockés séparément, une clé par élément.</p>` : `<div class="empty">${ICON.shield}Les volumes détaillés sont visibles par l'administrateur.</div>`}
+    </div>
+  </div>`;
+  $('#sync-now', v).onclick = async () => {
+    if (!navigator.onLine) return toast('Hors ligne : la synchronisation reprendra à la reconnexion.');
+    const btn = $('#sync-now', v); btn.disabled = true;
+    try { await sendQueue(); await refresh(); toast('Synchronisation effectuée'); }
+    catch (err) { toast(err.message || 'Synchronisation impossible'); }
+    finally { btn.disabled = false; }
+  };
+  $('#clear-local', v).onclick = async () => {
+    if (!(await confirmBox('Vider la copie locale (cache de l\'appareil) ? Aucune donnée du serveur n\'est supprimée. Les actions en attente seront perdues : vérifiez qu\'il n\'y en a pas.', 'Vider la copie locale'))) return;
+    if ((S.queue || []).length) return toast('Des actions sont encore en attente : envoyez-les avant de vider.');
+    try {
+      await idb.clear();
+      try { const names = await caches.keys(); await Promise.all(names.map((n) => caches.delete(n))); } catch { /* Cache API indisponible */ }
+      toast('Copie locale vidée'); await refresh();
+    } catch (err) { toast(err.message || 'Impossible de vider la copie locale'); }
+  };
+  const qd = $('#queue-detail', v); if (qd) qd.onclick = () => modal(`<h2>File d'attente</h2>${queue.length ? `<div class="list">${queue.map((q) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(q.label || q.path)}</b><br><span class="muted small">${esc(q.method)} ${esc(q.path)} · ${fmtDT(q.at)}</span></span></div>`).join('')}</div>` : '<p class="muted">Aucune action en attente.</p>'}<div class="actions"><button class="btn" data-close>Fermer</button></div>`);
+  paintStatus();
+};
+
+// ---------------- Notifications email (carte des réglages) ----------------
+async function mountNotifCard(slot) {
+  let data = null;
+  try { data = await api('GET', 'notifications'); } catch (e) { slot.innerHTML = `<h2>${ICON.bell} Notifications email</h2><p class="err">${esc(e.message)}</p>`; return; }
+  const s = data.settings;
+  const last = (data.outbox || [])[0];
+  const stPill = (st) => `<span class="pill ${st === 'envoyé' ? 'green' : st === 'échec' ? 'red' : 'orange'}">${esc(st || '–')}</span>`;
+  slot.innerHTML = `<div class="head"><h2>${ICON.bell} Notifications email</h2>${stPill(data.configured ? (s.enabled ? 'activé' : 'prêt') : 'clé absente')}</div>
+    <p class="muted small">Synthèse quotidienne des alertes (habilitations, documents, maintenances, courriers, stocks, sauvegardes) envoyée aux destinataires choisis.</p>
+    <table><tr><th>État</th><td>${s.enabled ? '<span class="pill green">Activé</span>' : '<span class="pill">Désactivé</span>'} ${data.configured ? '' : '<span class="pill orange">RESEND_API_KEY absente : les messages sont enregistrés mais pas envoyés</span>'}</td></tr>
+    <tr><th>Destinataires</th><td>${s.recipients.length ? s.recipients.map(esc).join('<br>') : '<span class="muted">Aucun</span>'}</td></tr>
+    <tr><th>Expéditeur</th><td class="small">${esc(s.from || '–')}</td></tr>
+    <tr><th>Dernière synthèse</th><td class="small">${s.lastSentAt ? fmtDT(s.lastSentAt) + ' · ' + esc(s.lastStatus || '') : '–'}</td></tr></table>
+    <div class="row" style="margin-top:.6rem"><button class="btn" id="notif-conf">Configurer</button><button class="btn" id="notif-test">Envoyer un test</button><button class="btn dark" id="notif-digest">Envoyer la synthèse</button></div>
+    ${last ? `<p class="muted small" style="margin-top:.6rem">Dernier message : ${esc(last.subject)} — ${stPill(last.status)}${last.error ? ' · ' + esc(last.error) : ''}</p>` : ''}`;
+  $('#notif-conf', slot).onclick = () => formModal({
+    title: 'Notifications email',
+    intro: '<p class="muted small">L\'envoi utilise Resend. Sans clé API, rien n\'est envoyé : la synthèse reste consultable dans la boîte d\'envoi.</p>',
+    fields: [
+      { name: 'enabled', label: 'Synthèse quotidienne', type: 'select', options: [['0', 'Désactivée'], ['1', 'Activée']], value: s.enabled ? '1' : '0' },
+      { name: 'from', label: 'Expéditeur', value: s.from, placeholder: 'MIMOUNI Gestion <gestion@votre-domaine.fr>' },
+      { name: 'recipients', label: 'Destinataires (séparés par des virgules)', type: 'textarea', value: (s.recipients || []).join(', ') },
+      { name: 'hHab', label: 'Habilitations : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.habilitations },
+      { name: 'hDoc', label: 'Documents : prévenir X jours avant la revue', type: 'number', min: 0, max: 365, value: s.horizon.documents },
+      { name: 'hMnt', label: 'Maintenances : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.maintenances },
+      { name: 'aHab', label: 'Inclure les habilitations', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.habilitations ? '1' : '0' },
+      { name: 'aDoc', label: 'Inclure la documentation', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.documents ? '1' : '0' },
+      { name: 'aMnt', label: 'Inclure les maintenances', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.maintenances ? '1' : '0' },
+      { name: 'aFlow', label: 'Inclure les courriers', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.courriers ? '1' : '0' },
+      { name: 'aStock', label: 'Inclure les stocks', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.stocks ? '1' : '0' },
+      { name: 'aBackup', label: 'Inclure les sauvegardes', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.sauvegardes ? '1' : '0' },
+    ],
+    submitLabel: 'Enregistrer',
+    onSubmit: async (vals) => {
+      await api('PUT', 'notifications', {
+        enabled: vals.enabled === '1', from: vals.from, recipients: vals.recipients,
+        horizon: { habilitations: Number(vals.hHab), documents: Number(vals.hDoc), maintenances: Number(vals.hMnt) },
+        alerts: { habilitations: vals.aHab === '1', documents: vals.aDoc === '1', maintenances: vals.aMnt === '1', courriers: vals.aFlow === '1', stocks: vals.aStock === '1', sauvegardes: vals.aBackup === '1' },
+      });
+      toast('Réglages de notifications enregistrés'); mountNotifCard(slot);
+    },
+  });
+  $('#notif-test', slot).onclick = async () => {
+    const btn = $('#notif-test', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/test', {});
+      toast(r.status === 'envoyé' ? 'Message de test envoyé à ' + r.to : 'Test non envoyé : ' + (r.error || r.status), 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi du test impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+  $('#notif-digest', slot).onclick = async () => {
+    const btn = $('#notif-digest', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/digest', {});
+      toast('Synthèse : ' + (r.status || '') + ' — ' + (r.total ?? 0) + ' point(s)', 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi de la synthèse impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+}
+
+// ---------------- Page publique d'un lien de délégation ----------------
+async function tryPublicShare() {
+  if (!/^\/partage\/?$/.test(location.pathname)) return false;
+  const app = $('#app');
+  const token = new URLSearchParams(location.search).get('t') || '';
+  const shell = (html) => { app.innerHTML = `<div style="max-width:900px;margin:0 auto;padding:1.2rem">${html}</div>`; };
+  if (!token) { shell(`<div class="card"><h1>Lien incomplet</h1><p>Ce lien ne contient pas de jeton. Demandez un nouveau lien à votre interlocuteur.</p></div>`); return true; }
+  shell('<div class="card"><p>Chargement de la fiche…</p></div>');
+  try {
+    const r = await fetch('/api/public/share/' + encodeURIComponent(token));
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Lien indisponible.');
+    const p = d.payload || {};
+    const fields = (p.fields || []).map(([l, v]) => `<tr><th>${esc(l)}</th><td>${esc(v)}</td></tr>`).join('');
+    const tasks = (p.tasks || []).length ? `<div class="card section"><h2>Tâches en cours</h2><div class="table-wrap"><table><thead><tr><th>Tâche</th><th>Statut</th><th>Échéance</th></tr></thead><tbody>${p.tasks.map((t) => `<tr><td>${esc(t.title)}</td><td>${esc(t.status)}</td><td>${t.due ? esc(fmtD(t.due)) : '–'}</td></tr>`).join('')}</tbody></table></div></div>` : '';
+    const link = p.link ? `<p style="margin-top:.8rem"><a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier</a></p>` : '';
+    shell(`<div class="card section" style="display:flex;gap:.7rem;align-items:center"><span class="brand-mark" style="background:#0B2440;color:#fff;border-radius:10px;width:40px;height:40px;display:grid;place-items:center">${ICON.bolt}</span><div><b>MIMOUNI INDUSTRIEL ÉLECTRICITÉ</b><br><span class="muted small">Fiche transmise en lecture seule</span></div></div>
+      <div class="card section"><div class="head"><div><h1 style="margin-bottom:.2rem">${esc(p.title || d.label)}</h1><p class="muted small" style="margin:0">${esc(d.resource)} · référence ${esc(p.reference || '')}</p></div><span class="pill">Lecture seule</span></div>
+      ${d.recipient ? `<p class="small">Destinataire : <b>${esc(d.recipient)}</b></p>` : ''}
+      ${d.note ? `<div class="notice small">${esc(d.note)}</div>` : ''}
+      <div class="table-wrap"><table><tbody>${fields}</tbody></table></div>${link}</div>
+      ${tasks}
+      <div class="card section"><p class="muted small" style="margin:0">Lien créé le ${esc(fmtDT(d.createdAt))}, valable jusqu'au ${esc(fmtD(d.expiresAt))} · ${d.uses || 0} ouverture(s) sur ${d.maxUses || '∞'}. Aucune donnée personnelle sensible ni montant n'est transmis. Ce lien peut être révoqué à tout moment par son créateur.</p></div>`);
+    document.title = (p.title || 'Fiche partagée') + ' — MIMOUNI';
+  } catch (e) {
+    shell(`<div class="card section"><h1>Lien indisponible</h1><p>${esc(e.message)}</p><p class="muted small">Si le lien a expiré, demandez-en un nouveau à votre interlocuteur.</p></div>`);
+  }
+  return true;
+}
+
+function initAI() {
+  if (document.getElementById('ai-btn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'ai-btn';
+  btn.innerHTML = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8M8 14h5"/></svg>`;
+  btn.title = 'Assistant Grok';
+  btn.style.cssText = 'position:fixed;bottom:1.5rem;right:1.5rem;width:56px;height:56px;border-radius:50%;background:#2563EB;color:#fff;border:none;font-size:1.6rem;box-shadow:0 4px 16px rgba(37,99,235,0.35);z-index:90;cursor:pointer;';
+  document.body.appendChild(btn);
+  btn.onclick = openAI;
+  loadAIHistory();
+}
+let aiHistory = [];
+function loadAIHistory() {
+  try { aiHistory = JSON.parse(localStorage.getItem('mimouni_ai') || '[]'); } catch { aiHistory = []; }
+}
+function saveAIHistory() { localStorage.setItem('mimouni_ai', JSON.stringify(aiHistory.slice(-40))); }
+function openAI() {
+  if (document.querySelector('.ai-panel')) return;
+  const panel = document.createElement('div');
+  panel.className = 'ai-panel';
+  panel.style.cssText = 'position:fixed;bottom:5.2rem;right:1rem;width:min(370px,calc(100vw - 1.5rem));height:min(540px,76vh);background:#FFFFFF;border-radius:18px;box-shadow:0 24px 60px -20px rgba(8,24,49,.45);z-index:91;display:flex;flex-direction:column;overflow:hidden;border:1px solid #E4EAF3;';
+  panel.innerHTML = `
+    <div style="background:linear-gradient(135deg,#0B2440,#1D4ED8);color:#fff;padding:0.8rem 1rem;display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;font-size:0.95rem;letter-spacing:-.01em">Assistant MIMOUNI</span><button id="ai-close" style="background:none;border:none;color:#CBD5E1;font-size:1.3rem;cursor:pointer;line-height:1">×</button></div>
+    <div id="ai-msgs" style="flex:1;overflow-y:auto;padding:0.75rem;background:#F9FAFB"></div>
+    <div style="padding:0.5rem;border-top:1px solid #E5E7EB;display:flex;gap:0.35rem;align-items:center;background:#fff">
+      <button id="ai-mic" title="Parler" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg></button>
+      <input type="file" id="ai-photo" accept="image/*" capture="environment" style="display:none">
+      <button id="ai-cam" title="Photo" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <input id="ai-input" placeholder="Écrivez votre message…" style="flex:1;padding:0.45rem 0.6rem;border:1px solid #D1D5DB;border-radius:8px;font-size:16px;min-width:0;outline:none">
+      <button id="ai-send" style="background:#2563EB;color:#fff;border:none;border-radius:8px;padding:0.45rem 0.7rem;font-size:0.82rem;font-weight:500;cursor:pointer;flex-shrink:0">Envoyer</button>
+    </div>`;
+  document.body.appendChild(panel);
+  document.getElementById('ai-close').onclick = () => panel.remove();
+  const send = (text) => {
+    const q = (text || document.getElementById('ai-input').value).trim(); if (!q) return;
+    document.getElementById('ai-input').value = '';
+    addMsg(q, true);
+    aiHistory.push({ role: 'user', text: q });
+    setTimeout(async () => {
+      const reply = await aiReply(q);
+      const actionMatch = reply.match(/ACTION:\s*(\{.*\})/s);
+      let display = reply.replace(/ACTION:\s*\{.*\}/s, '').trim();
+      addMsg(display || reply, false);
+      if (actionMatch) {
+        try {
+          const action = JSON.parse(actionMatch[1]);
+          const ok = confirm(`Confirmer l'action : ${JSON.stringify(action)} ?`);
+          if (ok) {
+            let result = 'Action non reconnue';
+            if (action.type === 'create_tech') {
+              const r = await api('POST', 'technicians', { firstName: action.firstName, lastName: action.lastName, position: action.position || 'Technicien', active: true });
+              result = 'Technicien créé : ' + r.id;
+            } else if (action.type === 'delete_tech') {
+              await api('DELETE', 'technicians/' + action.id);
+              result = 'Technicien supprimé';
+            } else if (action.type === 'create_chantier') {
+              const r = await api('POST', 'chantiers', { name: action.name, client: action.client || '', status: 'En préparation' });
+              result = 'Chantier créé : ' + r.id;
+            } else if (action.type === 'delete_chantier') {
+              await api('DELETE', 'chantiers/' + action.id);
+              result = 'Chantier supprimé';
+            }
+            addMsg('✅ ' + result, false);
+            await loadData(); render();
+          } else {
+            addMsg('Action annulée.', false);
+          }
+        } catch (e) { addMsg('Erreur action : ' + e.message, false); }
+      }
+      aiHistory.push({ role: 'assistant', text: display || reply });
+      saveAIHistory();
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(display || reply);
+        u.lang = 'fr-FR';
+        speechSynthesis.speak(u);
+      }
+    }, 300);
+  };
+  document.getElementById('ai-send').onclick = () => send();
+  document.getElementById('ai-input').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+  document.getElementById('ai-mic').onclick = () => {
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) { alert('Reconnaissance vocale non supportée sur ce navigateur.'); return; }
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new Rec();
+    rec.lang = 'fr-FR';
+    rec.onresult = (e) => send(e.results[0][0].transcript);
+    rec.start();
+  };
+  document.getElementById('ai-cam').onclick = () => document.getElementById('ai-photo').click();
+  document.getElementById('ai-photo').onchange = (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    addMsg('📷 Photo envoyée', true);
+    setTimeout(() => addMsg('J’ai bien reçu la photo. Pour l’instant je peux analyser les données textuelles de l’application. Dites-moi ce que vous voulez que je fasse avec cette image.', false), 400);
+  };
+  aiHistory.forEach(m => addMsg(m.text, m.role === 'user'));
+  if (!aiHistory.length) addMsg('Comment puis-je vous aider aujourd’hui ?', false);
+}
+function addMsg(text, me) {
+  const box = document.getElementById('ai-msgs');
+  if (!box) return;
+  const div = document.createElement('div');
+  div.style.cssText = `margin:0.25rem 0;padding:0.45rem 0.65rem;border-radius:12px;max-width:82%;white-space:pre-wrap;font-size:0.87rem;line-height:1.35;${me ? 'background:#2563EB;color:#fff;margin-left:auto' : 'background:#fff;color:#1F2937;border:1px solid #E5E7EB'}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+async function aiReply(q) {
+  const d = D();
+  const context = `Données actuelles : ${d.technicians.length} techniciens, ${d.chantiers.length} chantiers (${d.chantiers.filter(c => c.status === 'En cours').length} en cours), ${d.absences.length} absences.
+Techniciens : ${d.technicians.slice(0, 10).map(t => t.id + ':' + t.firstName + ' ' + t.lastName).join(', ')}
+Chantiers : ${d.chantiers.slice(0, 8).map(c => c.id + ':' + c.name).join(', ')}`;
+  try {
+    const r = await fetch('/api/groq', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [
+        { role: 'system', content: `Tu es l'assistant MIMOUNI INDUSTRIEL ÉLECTRICITÉ. Tu peux lire et proposer des modifications.
+Pour proposer une action, termine ta réponse par une ligne exacte :
+ACTION: {type, ...params}
+Types possibles :
+- {type:"create_tech", firstName, lastName, position}
+- {type:"delete_tech", id}
+- {type:"create_chantier", name, client}
+- {type:"delete_chantier", id}
+Sinon, réponds normalement en français.
+${context}` },
+        { role: 'user', content: q }
+      ] })
+    });
+    if (r.ok) {
+      const data = await r.json();
+      const content = data.choices?.[0]?.message?.content;
+      if (content) return content.trim();
+      return 'Réponse reçue mais vide. Détail : ' + JSON.stringify(data).slice(0, 200);
+    } else {
+      return 'Erreur API (' + r.status + ')';
+    }
+  } catch (e) {}
+  const low = q.toLowerCase();
+  if (low.includes('technicien') || low.includes('employé')) return `Vous avez ${d.technicians.length} techniciens.`;
+  if (low.includes('chantier')) return `Il y a ${d.chantiers.length} chantier(s).`;
+  return 'Je peux vous aider sur les techniciens, chantiers et absences.';
+}
+
+// ---------------- Étiquettes QR (génération et impression en lot) ----------------
+const ETQ_FORMATS = {
+  '24': { label: 'Planche A4 — 24 étiquettes (3 × 8)', cols: 3, rows: 8 },
+  '12': { label: 'Planche A4 — 12 étiquettes (2 × 6)', cols: 2, rows: 6 },
+  '6': { label: 'Planche A4 — 6 étiquettes (2 × 3)', cols: 2, rows: 3 },
+  '1': { label: 'Étiquette seule (50 × 30 mm)', cols: 1, rows: 1 },
+};
+ROUTES.etiquettes = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La génération des étiquettes QR est réservée à l\'administrateur.</p></div>'; return; }
+  const all = (DF().equipment || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const q = (PL.etqQ || '').toLowerCase();
+  const fs = PL.etqSite || '';
+  const list = all.filter((e) => (!q || (e.name + ' ' + e.id + ' ' + (e.type || '')).toLowerCase().includes(q)) && (!fs || (e.siteId || siteOfChantier(e.chantierId)) === fs));
+  const sel = new Set((PL.etqSel || []).filter((id) => all.some((e) => e.id === id))); PL.etqSel = [...sel];
+  const disabled = all.filter((e) => e.qrDisabled).length;
+  const printed = all.filter((e) => e.labelPrints).length;
+  v.innerHTML = `<div class="head"><div><h1>Étiquettes QR <span class="muted small">(${all.length} équipements)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Chaque étiquette porte un lien permanent vers la fiche. Sélectionnez les équipements, choisissez la planche, imprimez ou enregistrez le QR en image.</p></div>
+    <div class="row"><button class="btn" id="etq-verify">${ICON.shield} Vérifier le format des liens</button><button class="btn primary" id="etq-print">${ICON.doc} Imprimer la sélection</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(all.length, 'Étiquettes disponibles', '', '', { icon: 'box', sub: `${new Set(all.map((e) => e.siteId || siteOfChantier(e.chantierId))).size} site(s)` })}
+    ${kpi(sel.size, 'Sélection', sel.size ? 'ok' : '', '', { icon: 'check', sub: 'Étiquettes à imprimer' })}
+    ${kpi(printed, 'Déjà imprimées', '', '', { icon: 'doc', sub: `${all.reduce((n, e) => n + (e.labelPrints || 0), 0)} impressions` })}
+    ${kpi(disabled, 'QR désactivés', disabled ? 'red' : 'ok', '', { icon: 'alert', sub: 'Étiquettes à remplacer' })}
+  </div>
+  <div class="card section">
+    <div class="toolbar">
+      <input class="inp" id="etq-q" placeholder="Rechercher un équipement…" value="${esc(PL.etqQ || '')}">
+      <select class="inp" id="etq-site" aria-label="Filtrer par site"><option value="">Tous les sites</option>${sitesList().map((s) => `<option value="${esc(s.id)}" ${fs === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <select class="inp" id="etq-format" aria-label="Format d'impression">${Object.entries(ETQ_FORMATS).map(([k, f]) => `<option value="${k}" ${(PL.etqFormat || '24') === k ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>
+      <button class="btn sm" id="etq-all">Tout sélectionner</button>
+      <button class="btn sm" id="etq-none">Vider</button>
+    </div>
+    <div class="table-wrap"><table data-sort><thead><tr><th data-nosort></th><th>Code</th><th>Désignation</th><th>Site</th><th>État QR</th><th>Impressions</th><th data-nosort></th></tr></thead><tbody>
+    ${list.map((e) => `<tr><td><input type="checkbox" data-etq-pick="${esc(e.id)}" ${sel.has(e.id) ? 'checked' : ''} aria-label="Sélectionner ${esc(e.id)}"></td>
+      <td><b>${esc(e.id)}</b></td><td>${esc(e.name)}${demoTag(e)}</td><td>${sitePill(e.siteId || siteOfChantier(e.chantierId)) || '–'}</td>
+      <td>${e.qrDisabled ? '<span class="pill red">Désactivé</span>' : '<span class="pill green">Actif</span>'}</td>
+      <td class="small">${e.labelPrints ? e.labelPrints : '–'}${e.lastLabelAt ? `<br><span class="muted small">${esc(fmtD(e.lastLabelAt))}</span>` : ''}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-etq-one="${esc(e.id)}">Aperçu</button><button class="btn sm" data-etq-png="${esc(e.id)}">PNG</button><button class="btn sm" data-etq-link="${esc(e.id)}">Lien</button></div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">Aucun équipement ne correspond au filtre.</td></tr>`}
+    </tbody></table></div>
+    <p class="muted small" style="margin:.7rem 0 0">${list.length} étiquette(s) affichée(s) · l'impression en lot est enregistrée dans le journal, étiquette par étiquette.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Aperçu</h2><div id="etq-preview" style="padding:1rem 0"></div></div>`;
+  const saveSel = () => { PL.etqSel = [...sel]; };
+  $$('[data-etq-pick]', v).forEach((c) => (c.onchange = () => {
+    if (c.checked) sel.add(c.dataset.etqPick); else sel.delete(c.dataset.etqPick);
+    saveSel(); render();
+  }));
+  const qi = $('#etq-q', v); if (qi) qi.oninput = (ev) => { PL.etqQ = ev.target.value; clearTimeout(PL.etqT); PL.etqT = setTimeout(() => render().then(() => { const i = $('#etq-q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }), 300); };
+  const si = $('#etq-site', v); if (si) si.onchange = () => { PL.etqSite = si.value; render(); };
+  const fi = $('#etq-format', v); if (fi) fi.onchange = () => { PL.etqFormat = fi.value; };
+  $('#etq-all', v).onclick = () => { list.forEach((e) => sel.add(e.id)); saveSel(); render(); };
+  $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
+  $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+  }));
+  $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
+    if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
+    try {
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const url = qr.createDataURL(12, 4);
+      const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
+      toast('QR enregistré : ' + e.id);
+    } catch (err) { toast('Génération impossible : ' + err.message); }
+  }));
+  $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
+    const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
+    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+  }));
+  $('#etq-verify', v).onclick = async () => {
+    const bad = [];
+    for (const e of all) {
+      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
+      if (id !== expected) bad.push(e.id);
+    }
+    const dead = all.filter((e) => e.qrDisabled);
+    toast(`Contrôle du format : ${all.length - bad.length} lien(s) au format attendu, ${bad.length} anomalie(s) de format, ${dead.length} QR désactivé(s).`, 8000);
+    if (bad.length) modal(`<h2>Liens non conformes</h2><p class="small">Ces étiquettes doivent être réimprimées :</p><ul>${bad.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
+  };
+  $('#etq-print', v).onclick = async () => {
+    const chosen = list.filter((e) => sel.has(e.id));
+    if (!chosen.length) return toast('Sélectionnez au moins un équipement.');
+    const inactive = chosen.filter((e) => e.qrDisabled);
+    if (inactive.length) {
+      toast('Impression bloquée : ' + inactive.length + ' QR désactivé(s). Réactivez-les ou retirez-les de la sélection.');
+      $('#etq-preview', v).innerHTML = '<div class="notice"><b>Étiquettes non imprimées :</b> ' + inactive.map((e) => esc(e.id)).join(', ') + '</div>';
+      return;
+    }
+    const fmt = PL.etqFormat || '24';
+    if (fmt === '1' && chosen.length === 1) return printLabel(chosen[0]);
+    printSheet(chosen, ETQ_FORMATS[fmt]);
+    try {
+      await api('POST', 'equipment/labels', { ids: chosen.map((e) => e.id), format: fmt });
+      await loadData();
+      toast(`${chosen.length} étiquette(s) imprimée(s) et enregistrée(s) dans le journal`, 6000);
+    } catch (err) { toast('Impression faite, enregistrement impossible : ' + err.message, 7000); }
+  };
+  sortableTables(v);
+};
+
+// Impression d'une planche : iframe isolée, pour ne pas dépendre des styles de l'écran.
+function printSheet(equips, fmt) {
+  const per = fmt.cols * fmt.rows;
+  const sheets = [];
+  for (let i = 0; i < equips.length; i += per) sheets.push(equips.slice(i, i + per));
+  const single = fmt.cols === 1 && fmt.rows === 1;
+  const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
+  const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
+        <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
+        <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
+        <div style="font-size:8pt;font-weight:900;font-family:'Courier New',monospace">${esc(e.id)}</div>
+      </div></div>`).join('')}</div>`).join('');
+  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquettes QR MIMOUNI</title><style>
+    @page{size:${single ? '50mm 30mm' : 'A4'};margin:${single ? '0' : '6mm'}}
+    body{margin:0;font-family:system-ui,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .sheet{break-after:page}
+    svg{width:100%;height:100%;display:block}
+  </style></head><body>${body}</body></html>`;
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(f);
+  f.onload = () => {
+    try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('Impression bloquée par le navigateur : ' + e.message); }
+    setTimeout(() => f.remove(), 60000);
+  };
+  f.srcdoc = html;
+}
+
+// ---------------- Preuves et traçabilité ----------------
+const PREUVE_ENTITIES = [['', 'Tous les objets'], ['équipement', 'Équipements'], ['chantier', 'Chantiers'], ['document', 'Documents'], ['courrier', 'Courriers'], ['maintenance', 'Maintenances'], ['technicien', 'Techniciens'], ['pointage', 'Pointages'], ['absence', 'Absences'], ['signalement', 'Signalements'], ['partage', 'Liens de délégation'], ['preuve', 'Preuves'], ['sauvegarde', 'Sauvegardes'], ['notification', 'Notifications'], ['rgpd', 'RGPD']];
+ROUTES.preuves = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La vérification des preuves est réservée à l\'administrateur.</p></div>'; return; }
+  let s = null;
+  try { s = await api('GET', 'preuves'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const from = PL.prFrom || todayISO().slice(0, 4) + '-01-01';
+  const to = PL.prTo || todayISO();
+  const entity = PL.prEntity || '';
+  const actor = PL.prActor || '';
+  v.innerHTML = `<div class="head"><div><h1>Preuves et traçabilité</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Le journal est chaîné : chaque entrée porte l'empreinte de son contenu et la référence de la précédente. Une modification ou une suppression casse la chaîne et devient visible ici.</p></div>
+    <div class="row"><button class="btn" id="pr-verify">${ICON.shield} Vérifier l'intégrité</button><button class="btn primary" id="pr-pack">${ICON.doc} Constituer un paquet de preuve</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(s.entries, 'Entrées du journal', '', '', { icon: 'list', sub: s.legacy ? s.legacy + ' antérieure(s) à la chaîne' : 'Toutes chaînées' })}
+    ${kpi(s.intact ? 'Intègre' : s.anomalies.length + ' anomalie(s)', 'État de la chaîne', s.intact ? 'ok' : 'red', '', { icon: s.intact ? 'check' : 'alert', sub: s.intact ? (s.ruptures.length ? s.ruptures.length + ' rupture(s) de maillon' : 'Aucune altération détectée') : 'Contenu altéré : à analyser' })}
+    ${kpi(s.firstAt ? fmtD(s.firstAt) : '–', 'Première entrée', '', '', { icon: 'clock', sub: s.lastAt ? 'Dernière : ' + fmtD(s.lastAt) : '' })}
+    ${kpi(s.byWho.length, 'Acteurs tracés', '', '', { icon: 'users', sub: s.byWho[0] ? s.byWho[0].key + ' : ' + s.byWho[0].count : '–' })}
+  </div>
+  ${(s.anomalies.length || s.ruptures.length) ? `<div class="card section" style="border-left:4px solid #E11D48"><h2>${ICON.alert} Points à analyser</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>Action</th><th>Nature</th><th>Entrée</th></tr></thead><tbody>${[...s.anomalies, ...s.ruptures].slice(0, 25).map((a) => `<tr><td class="small">${esc(fmtDT(a.at))}</td><td>${esc(a.action || '–')}</td><td><span class="pill ${a.type === 'empreinte' ? 'red' : 'orange'}">${a.type === 'empreinte' ? 'contenu altéré' : 'maillon rompu'}</span></td><td class="small">${esc(a.key)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted small">Un contenu altéré est grave : comparer avec la sauvegarde correspondante. Un maillon rompu peut venir d'une entrée antérieure au chaînage, d'une restauration de sauvegarde ou de deux écritures simultanées entre deux instances serveur. Dans ce dernier cas, aucune donnée n'est perdue : l'entrée reste lisible et son empreinte est valide.</p></div>` : ''}
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.list} Dernières actions</h2>
+      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Acteur</th><th>Action</th><th>Objet</th><th>Détail</th></tr></thead><tbody>
+      ${(s.last || []).map((e) => `<tr><td class="small">${esc(fmtDT(e.at))}</td><td class="small">${esc(e.who || '–')}</td><td class="small">${esc(e.action || '–')}</td><td class="small">${esc(e.entity || '')}${e.id ? ' · ' + esc(e.id) : ''}</td><td class="small">${esc(e.detail || '–')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Journal vide.</td></tr>'}
+      </tbody></table></div>
+    </div>
+    <div class="card"><h2>${ICON.user} Répartition</h2>
+      <h3 style="font-size:.9rem;margin:.4rem 0">Par acteur</h3>
+      <div class="list">${s.byWho.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+      <h3 style="font-size:.9rem;margin:.9rem 0 .4rem">Par objet</h3>
+      <div class="list">${s.byEntity.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+    </div>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Périmètre du paquet de preuve</h2>
+    <div class="toolbar"><label class="f" style="margin:0">Du<input class="inp" type="date" id="pr-from" value="${esc(from)}"></label>
+      <label class="f" style="margin:0">Au<input class="inp" type="date" id="pr-to" value="${esc(to)}"></label>
+      <select class="inp" id="pr-entity" aria-label="Objet">${PREUVE_ENTITIES.map(([k, l]) => `<option value="${esc(k)}" ${entity === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="pr-actor" placeholder="Acteur (identifiant)" value="${esc(actor)}"></div>
+    <p class="muted small">Le paquet contient les entrées de la période, l'état de la chaîne et l'identité de son auteur. Il est lui-même inscrit au journal.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Trace d'une fiche</h2>
+    <div class="toolbar"><select class="inp" id="tr-type">${PREUVE_ENTITIES.filter(([k]) => k && k !== 'preuve' && k !== 'sauvegarde' && k !== 'notification').map(([k, l]) => `<option value="${esc(k)}" ${k === 'équipement' ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="tr-id" placeholder="Identifiant exact (ex. EQ-AB12CD, DOC-123456)" style="flex:1">
+      <button class="btn dark" id="tr-go">Afficher la trace</button></div>
+    <div id="tr-out"></div>
+  </div>`;
+  const bindPr = (id, key) => { const el = $('#' + id, v); if (el) el.onchange = () => { PL[key] = el.value; render(); }; };
+  bindPr('pr-from', 'prFrom'); bindPr('pr-to', 'prTo'); bindPr('pr-entity', 'prEntity');
+  const ac = $('#pr-actor', v); if (ac) ac.onchange = () => { PL.prActor = ac.value; };
+  $('#pr-verify', v).onclick = async () => {
+    const btn = $('#pr-verify', v); btn.disabled = true;
+    try { const r = await api('GET', 'preuves/verify');
+      toast(r.intact ? `Contenus intègres : ${r.checked} entrées vérifiées${r.legacy ? ', ' + r.legacy + ' antérieure(s) au chaînage' : ''}${r.ruptures.length ? ', ' + r.ruptures.length + ' maillon(s) rompu(s)' : ''}.` : `${r.anomalies.length} contenu(s) altéré(s) : à analyser sans délai.`, 9000);
+      render();
+    } catch (err) { toast(err.message || 'Vérification impossible'); btn.disabled = false; }
+  };
+  $('#pr-pack', v).onclick = async () => {
+    if (from && to && from > to) return toast('La date de début doit précéder la date de fin.');
+    const btn = $('#pr-pack', v); btn.disabled = true;
+    try {
+    const qs = new URLSearchParams({ from, to });
+    if (entity) qs.set('entity', entity);
+    if (actor) qs.set('actor', actor);
+    const bundle = await api('GET', 'preuves/export?' + qs.toString());
+    download(`paquet-preuves-${todayISO()}.json`, new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+    const rows = [['Date', 'Acteur', 'Rôle', 'Action', 'Objet', 'Identifiant', 'Détail', 'Empreinte']];
+    bundle.entries.forEach((e) => rows.push([e.at, e.who, e.role, e.action, e.entity, e.id, e.detail, (e.hash || '').slice(0, 16)]));
+    download(`paquet-preuves-${todayISO()}.csv`, new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast(`${bundle.entries.length} entrée(s) exportée(s), contenus ${bundle.verification.intact ? 'intègres' : 'altérés'}`, 8000);
+    await preuvePDF(bundle);
+    } catch (err) { toast(err.message || 'Création du paquet impossible'); } finally { btn.disabled = false; }
+  };
+  $('#tr-go', v).onclick = async () => {
+    const type = $('#tr-type', v).value; const id = $('#tr-id', v).value.trim();
+    if (!id) return toast('Saisissez un identifiant.');
+    const out = $('#tr-out', v); out.innerHTML = '<p class="muted small">Recherche…</p>';
+    try {
+      const r = await api('GET', 'preuves/trace/' + encodeURIComponent(type) + '/' + encodeURIComponent(id));
+      out.innerHTML = r.entries.length ? `<p class="muted small">${r.entries.length} action(s) sur ${esc(type)} ${esc(id)}</p><div class="list">${r.entries.slice().reverse().map((e) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(e.action)}</b><br><span class="muted small">${esc(fmtDT(e.at))} · ${esc(e.who || '–')}${e.detail ? ' · ' + esc(e.detail) : ''}</span></span><span class="pill">${esc((e.hash || '').slice(0, 8) || 'hors chaîne')}</span></div>`).join('')}</div>` : `<div class="empty">Aucune action trouvée pour cet identifiant.</div>`;
+    } catch (err) { out.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+  };
+};
+async function preuvePDF(bundle) {
+  try {
+    await loadScript('/vendor/jspdf.umd.min.js');
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, M = 15; let y = 0;
+    doc.setFillColor(17, 17, 17); doc.rect(0, 0, W, 24, 'F');
+    doc.setFillColor(200, 16, 46); doc.rect(0, 24, W, 2, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
+    doc.text('MIMOUNI INDUSTRIEL ÉLECTRICITÉ', M, 12);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('Attestation de traçabilité', M, 18.5);
+    doc.setTextColor(17, 17, 17); y = 34;
+    doc.setFontSize(10);
+    doc.text('Paquet de preuve établi le ' + new Date().toLocaleString('fr-FR'), M, y); y += 7;
+    doc.text('Période : ' + (bundle.criteria.from || 'origine') + ' au ' + (bundle.criteria.to || 'aujourd\'hui'), M, y); y += 7;
+    doc.text('Objet : ' + (bundle.criteria.entity || 'tous les objets') + ' · Acteur : ' + (bundle.criteria.actor || 'tous'), M, y); y += 10;
+    doc.setFont('helvetica', 'bold');
+    doc.text(bundle.verification.intact ? 'Chaîne d\'intégrité : INTÈGRE' : 'Chaîne d\'intégrité : ANOMALIES DÉTECTÉES', M, y); y += 7;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    doc.text(bundle.verification.checked + ' entrées vérifiées, ' + bundle.verification.legacy + ' antérieure(s) au chaînage, ' + bundle.verification.anomalies.length + ' anomalie(s).', M, y); y += 10;
+    doc.text('Extrait des dernières entrées :', M, y); y += 6;
+    doc.setFontSize(8);
+    bundle.entries.slice(-28).forEach((e) => {
+      if (y > 275) { doc.addPage(); y = 20; }
+      doc.text(String(e.at || '').slice(0, 16) + '  ' + String(e.who || '').slice(0, 18) + '  ' + String(e.action || '').slice(0, 46), M, y); y += 5;
+    });
+    if (y > 250) { doc.addPage(); y = 20; }
+    doc.setFontSize(8); doc.setTextColor(90, 90, 90);
+    doc.text('Document généré automatiquement à partir du journal chaîné. Il ne remplace pas une preuve judiciaire contradictoire.', M, 285);
+    doc.save(`attestation-tracabilite-${todayISO()}.pdf`);
+  } catch (e) { toast('PDF non généré : ' + e.message); }
+}
+[data-rj-send]', v).forEach((b) => (b.onclick = async () => {
+    const x = find(b.dataset.rjSend); if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    b.disabled = true;
+    try { await resend(x, x.body); }
+    catch (e) { await alertBox(e.message, 'Toujours refusé'); render(); }
+    finally { if (b.isConnected) b.disabled = false; }
+  }));
+  $('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
+    if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) {
+      b.disabled = true;
+      try { await rejectedRemove(b.dataset.rjDrop); render(); }
+      catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
+    }
+  }));
+  $('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+    const x = find(b.dataset.rjFix);
+    if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
+    if (x.kind === 'pointage') return sheetForm(x.body, { clientId: x.body.clientId, onDone: async () => { await rejectedRemove(x.qid); render(); } });
+    const skip = ['clientId', 'offline', 'photos', 'baseUpdatedAt', 'clientAt', 'lines', 'correctsId'];
+    const keys = Object.keys(x.body).filter((k) => !skip.includes(k) && ['string', 'number'].includes(typeof x.body[k]));
+    formModal({ title: 'Corriger : ' + x.label, intro: `<p class="err small">Motif du refus : ${esc(x.error)}</p>`, submitLabel: 'Renvoyer', fields: keys.map((k) => ({ name: k, label: k, value: x.body[k], type: typeof x.body[k] === 'number' ? 'number' : 'text' })),
+      onSubmit: async (vals) => { const body = { ...x.body }; keys.forEach((k) => { body[k] = typeof x.body[k] === 'number' ? Number(vals[k]) : vals[k]; }); await resend(x, body); render(); } });
+  }));
+};
+
+ROUTES.profil = async (v) => {
+  v.innerHTML = `<div class="head"><h1>Mon profil</h1></div><div class="card"><table><tr><th>Nom</th><td>${esc(S.me.name)}</td></tr><tr><th>Identifiant</th><td>${esc(S.me.login)}</td></tr><tr><th>Rôle</th><td>${esc(ROLE_LABEL[S.me.role])}</td></tr><tr><th>Version</th><td>${APP_VERSION}</td></tr></table>
+  <div class="row" style="margin-top:.8rem"><button class="btn" id="pw">Changer mon mot de passe</button><button class="btn" id="out">Se déconnecter</button></div></div>`;
+  $('#pw', v).onclick = () => formModal({ title: 'Changer mon mot de passe', fields: [{ name: 'current', label: 'Mot de passe actuel', type: 'password', required: true, autocomplete: 'current-password' }, { name: 'next', label: 'Nouveau mot de passe (10 caractères min.)', type: 'password', required: true, autocomplete: 'new-password' }], onSubmit: async (vals) => { const r = await api('POST', 'me/password', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); toast('Mot de passe changé'); } });
+  $('#out', v).onclick = () => logout();
+  const mfaBox = document.createElement('div'); mfaBox.className = 'card section';
+  mfaBox.innerHTML = `<h2>${ICON.shield} Double authentification</h2><p class="muted small">${S.me.mfa ? 'Active : un code à 6 chiffres est demandé à chaque connexion.' : 'Non active. Recommandé pour les comptes administrateur et chef d\'équipe.'}</p><button class="btn ${S.me.mfa ? '' : 'primary'}" id="mfa-btn">${S.me.mfa ? 'Désactiver' : 'Activer'}</button>`;
+  v.appendChild(mfaBox);
+  $('#mfa-btn', v).onclick = async () => {
+    try {
+      if (S.me.mfa) return formModal({ title: 'Désactiver la double authentification', fields: [{ name: 'password', label: 'Mot de passe', type: 'password', required: true }, { name: 'code', label: 'Code actuel (6 chiffres)', required: true }], onSubmit: async (vals) => { const r = await api('POST', 'me/mfa/disable', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); S.me.mfa = false; toast('Double authentification désactivée'); render(); } });
+      const r = await api('POST', 'me/mfa/setup');
+      modal(`<h2>Activer la double authentification</h2><p class="small">Scannez ce QR code avec une application d'authentification (Google Authenticator, Microsoft Authenticator, Aegis…), ou saisissez la clé : <b>${esc(r.secret)}</b></p><div style="max-width:220px;margin:auto">${qrSVG(r.uri, 4)}</div><form id="mfa-form"><label class="f">Code à 6 chiffres<input name="code" inputmode="numeric" maxlength="6" required></label><p class="err" data-err></p><div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Activer</button></div></form>`, (root, close) => { $('#mfa-form', root).onsubmit = async (e) => { e.preventDefault(); try { await api('POST', 'me/mfa/enable', { code: e.target.code.value.trim() }); S.me.mfa = true; toast('Double authentification activée'); close(); render(); } catch (er) { $('[data-err]', root).textContent = er.message; } }; });
+    } catch (e) { toast(e.message); }
+  };
+};
+ROUTES.plus = async (v) => {
+  const DESCR = { '#/pointage': 'Saisir et valider les heures', '#/materiel': 'Équipements et interventions', '#/techniciens': 'Fiches, habilitations, rôles', '#/absences': 'Congés, arrêts, disponibilité', '#/rapports': 'Synthèses et exports', '#/alertes': 'Habilitations et retards', '#/journal': "Historique des actions", '#/reglages': 'Entreprise, données, sauvegardes', '#/scanner': 'Identifier un équipement', '#/planning': 'Affectations de la semaine', '#/chantiers': 'Tous les chantiers', '#/vehicules': 'Flotte, affectations, contrôles', '#/habilitations': 'Matrice électrique et nucléaire', '#/temps': 'Heures par mois, site et chantier', '#/sites': 'Tous les sites et leurs indicateurs', '#/documents': 'Bibliothèque technique et sécurité', '#/courriers': 'Envois, réceptions et accusés', '#/maintenance': 'Maintenances, contrôles, signalements' };
+  const items = navItems().filter(([href]) => !['#/', '#/chantiers', '#/planning', '#/scanner'].includes(href));
+  v.innerHTML = `<div class="head"><h1>Plus</h1><span class="muted small">${esc(S.me.name)} · ${esc(ROLE_LABEL[S.me.role])}</span></div>
+  <div class="grid g2">
+    <div class="card"><h2>${ICON.menu} Toutes les sections</h2>
+      <div class="tiles" style="margin-top:.8rem">${items.map(([href, ic, lab]) => `<a href="${href}">${ICON[ic]}<span>${esc(lab)}</span>${DESCR[href] ? `<span class="muted small" style="font-weight:500">${esc(DESCR[href])}</span>` : ''}</a>`).join('')}</div>
+    </div>
+    <div class="card"><h2>${ICON.user} Mon compte</h2>
+      <div class="list" style="margin-top:.5rem">
+        <a class="item" href="#/profil" style="text-decoration:none;color:inherit"><span><b>${esc(S.me.name)}</b><br><span class="muted small">${esc(ROLE_LABEL[S.me.role])}</span></span><span class="pill">Profil</span></a>
+        <div class="item"><span><b>Version</b><br><span class="muted small">Application de gestion MIMOUNI</span></span></div>
+        <div class="item"><span><b>Connexion</b><br><span class="muted small" data-net-label>En ligne</span></span><span class="dot" data-net-dot></span></div>
+      </div>
+      <button class="btn bigbtn" id="plus-logout" style="margin-top:1rem">${ICON.logout} Se déconnecter</button>
+    </div>
+  </div>`;
+  const b = $('#plus-logout'); if (b) b.onclick = () => logout();
+  paintStatus();
+};
+
+// ---------------- RGPD et outils DPO ----------------
+const rgpdDate = (d) => (d ? fmtD(d) : '–');
+ROUTES.rgpd = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>Le registre RGPD est réservé à l\'administrateur / DPO.</p></div>'; return; }
+  let treatments = [], requests = [], settings = { dpo: {}, processors: [] };
+  try {
+    [treatments, requests, settings] = await Promise.all([
+      api('GET', 'rgpd/treatments'), api('GET', 'rgpd/requests'), api('GET', 'rgpd/settings'),
+    ]);
+  } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+
+  const today = todayISO();
+  const warnsOf = (t) => {
+    const w = [];
+    if (!t.reviewAt) w.push('Revue non planifiée');
+    else if (t.reviewAt < today) w.push('Revue en retard');
+    if (t.risk === 'Élevé' && !t.aipd) w.push('AIPD à réaliser');
+    if (/hors\s*ue|etats?-unis|usa|inde|chine/i.test(t.transfers || '')) w.push('Transfert hors UE');
+    if (!t.owner) w.push('Responsable non désigné');
+    return w;
+  };
+  const lateReq = (r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status) && r.dueAt && r.dueAt < today;
+  const openReq = requests.filter((r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status));
+  const warnList = treatments.map((t) => ({ t, w: warnsOf(t) })).filter((x) => x.w.length);
+  const dpo = settings.dpo || {};
+  const processors = settings.processors || [];
+
+  v.innerHTML = `<div class="head">
+    <div><h1>Registre RGPD &amp; outils DPO <span class="muted small">(${treatments.length} traitements · ${requests.length} demandes)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Registre des activités de traitement (article 30), demandes d'exercice de droits et suivi des sous-traitants. Registre interne : à faire valider par votre conseil juridique.</p></div>
+    <div class="row"><button class="btn" id="rgpd-export">${ICON.doc} Export du registre</button><button class="btn primary" id="rgpd-new">${ICON.plus} Nouveau traitement</button></div>
+  </div>
+  <div class="grid g4 section">
+    ${kpi(treatments.filter((t) => t.status === 'Actif').length, 'Traitements actifs', '', '', { icon: 'shield', sub: `${processors.length} sous-traitants déclarés` })}
+    ${kpi(warnList.length, 'Points de vigilance', warnList.length ? 'warn' : 'ok', '', { icon: 'alert', sub: 'Revues, AIPD, transferts' })}
+    ${kpi(openReq.length, 'Demandes en cours', openReq.length ? 'warn' : 'ok', '', { icon: 'users', sub: 'Délai de réponse : 1 mois' })}
+    ${kpi(openReq.filter(lateReq).length, 'Demandes en retard', openReq.some(lateReq) ? 'red' : 'ok', '', { icon: 'clock', sub: 'Échéance dépassée' })}
+  </div>
+
+  <div class="card section">
+    <div class="head"><h2>${ICON.shield} Registre des traitements</h2><span class="muted small">Un traitement est archivé, jamais supprimé.</span></div>
+    <div class="table-wrap"><table data-sort><thead><tr><th>Traitement</th><th>Base légale</th><th>Personnes</th><th>Conservation</th><th>Risque</th><th>Revue</th><th>Statut</th><th>Vigilance</th><th data-nosort></th></tr></thead><tbody>
+    ${treatments.map((t) => `<tr>
+      <td><b>${esc(t.name)}</b><br><span class="muted small">${esc(t.purpose).slice(0, 90)}</span></td>
+      <td class="small">${esc(t.base || '–')}</td>
+      <td class="small">${esc(t.subjects || '–')}</td>
+      <td class="small">${esc(t.retention || '–')}</td>
+      <td>${`<span class="pill ${t.risk === 'Élevé' ? 'red' : t.risk === 'Moyen' ? 'orange' : 'green'}">${esc(t.risk || 'Faible')}</span>`}</td>
+      <td class="small">${rgpdDate(t.reviewAt)}${t.reviewAt && t.reviewAt < today ? ' <span class="pill red">retard</span>' : ''}</td>
+      <td>${`<span class="pill ${t.status === 'Actif' ? 'green' : t.status === 'À réviser' ? 'orange' : ''}">${esc(t.status)}</span>`}</td>
+      <td class="small">${warnsOf(t).map((w) => `<span class="pill orange">${esc(w)}</span>`).join(' ') || '<span class="pill green">À jour</span>'}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-rgpd-edit="${esc(t.id)}">Ouvrir</button><button class="btn sm" data-rgpd-review="${esc(t.id)}">Revue</button></div></td>
+    </tr>`).join('') || `<tr><td colspan="9"><div class="empty">Aucun traitement au registre. Commencez par les plus évidents : paie, pointage, habilitations, dosage, vidéosurveillance.</div></td></tr>`}
+    </tbody></table></div>
+  </div>
+
+  <div class="grid g23 section">
+    <div class="card">
+      <div class="head"><h2>${ICON.users} Demandes d'exercice de droits</h2><button class="btn primary sm" id="rgpd-req-new">+ Enregistrer une demande</button></div>
+      <div class="table-wrap"><table data-sort><thead><tr><th>Reçue</th><th>Type</th><th>Personne</th><th>Échéance</th><th>Statut</th><th>Décision</th><th data-nosort></th></tr></thead><tbody>
+      ${requests.map((r) => `<tr>
+        <td class="small">${rgpdDate(r.receivedAt)}</td><td><b>${esc(r.type)}</b></td><td class="small">${esc(r.person)}${r.personRef ? `<br><span class="muted small">${esc(r.personRef)}</span>` : ''}</td>
+        <td class="small">${rgpdDate(r.dueAt)}${lateReq(r) ? ' <span class="pill red">en retard</span>' : (!['Traitée', 'Refusée', 'Clôturée'].includes(r.status) ? (r.dueAt ? ' <span class="pill orange">J-' + daysUntil(r.dueAt) + '</span>' : ' <span class="pill orange">Échéance à définir</span>') : '')}</td>
+        <td>${`<span class="pill ${['Traitée', 'Clôturée'].includes(r.status) ? 'green' : r.status === 'Refusée' ? 'red' : 'orange'}">${esc(r.status)}</span>`}</td>
+        <td class="small">${esc(r.decision || '–')}</td>
+        <td><button class="btn sm" data-rgpd-req="${esc(r.id)}">Traiter</button></td>
+      </tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucune demande enregistrée.</div></td></tr>`}
+      </tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>${ICON.user} Délégué à la protection des données</h2>
+      <table style="margin-top:.5rem"><tr><th>DPO</th><td>${dpo.name ? esc(dpo.name) : '<span class="muted">Non désigné</span>'}</td></tr>
+      <tr><th>Contact</th><td>${dpo.email ? esc(dpo.email) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Relais interne</th><td>${dpo.delegateName ? esc(dpo.delegateName) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Autorité de contrôle</th><td>${esc(dpo.supervisoryAuthority || 'CNIL')}</td></tr></table>
+      <button class="btn" id="rgpd-dpo" style="margin-top:.6rem">Modifier les coordonnées et sous-traitants</button>
+      <p class="muted small" style="margin-top:.6rem">Sous-traitants (article 28) : ${processors.length ? processors.map((p) => esc(p.name) + (p.country ? ' (' + esc(p.country) + ')' : '')).join(' · ') : '<span class="muted">aucun déclaré</span>'}</p>
+    </div>
+  </div>`;
+
+  const tOpen = (t) => formModal({
+    title: t ? 'Traitement : ' + t.name : 'Nouveau traitement',
+    intro: '<p class="muted small">Renseignez la finalité, la base légale, les données et la durée de conservation. Une AIPD est nécessaire pour les traitements à risque élevé.</p>',
+    fields: [
+      { name: 'name', label: 'Nom du traitement', required: true, value: t?.name, placeholder: 'Paie et gestion du personnel' },
+      { name: 'purpose', label: 'Finalité (pourquoi ces données ?)', type: 'textarea', required: true, value: t?.purpose },
+      { name: 'base', label: 'Base légale', type: 'select', options: ['Contrat de travail', 'Obligation légale', 'Intérêt légitime', 'Consentement', 'Mission d\'intérêt public', 'Exécution d\'un contrat'], value: t?.base || 'Obligation légale' },
+      { name: 'subjects', label: 'Personnes concernées', value: t?.subjects, placeholder: 'Salariés, intérimaires, sous-traitants' },
+      { name: 'categories', label: 'Catégories de données', type: 'textarea', value: t?.categories, placeholder: 'Identité, coordonnées, contrat, pointage, habilitations' },
+      { name: 'recipients', label: 'Destinataires internes / externes', value: t?.recipients },
+      { name: 'processors', label: 'Sous-traitants (noms)', value: t?.processors, placeholder: 'Hébergeur, cabinet comptable' },
+      { name: 'retention', label: 'Durée de conservation', required: true, value: t?.retention, placeholder: '5 ans après la fin du contrat' },
+      { name: 'security', label: 'Mesures de sécurité', type: 'textarea', value: t?.security, placeholder: 'Comptes nominatifs, droits par rôle, journalisation, sauvegardes, chiffrement en transit' },
+      { name: 'transfers', label: 'Transferts hors Union européenne', value: t?.transfers },
+      { name: 'risk', label: 'Niveau de risque', type: 'select', options: ['Faible', 'Moyen', 'Élevé'], value: t?.risk || 'Faible' },
+      { name: 'aipd', label: 'Analyse d\'impact (AIPD) réalisée', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: t?.aipd ? '1' : '0' },
+      { name: 'owner', label: 'Responsable du traitement / DPO', value: t?.owner },
+      { name: 'reviewAt', label: 'Prochaine revue', type: 'date', value: t?.reviewAt },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Actif', 'À réviser', 'Archivé'], value: t?.status || 'Actif' },
+    ],
+    submitLabel: t ? 'Enregistrer' : 'Créer le traitement',
+    onSubmit: async (vals) => {
+      if (t) await api('PUT', 'rgpd/treatments/' + t.id, vals);
+      else await api('POST', 'rgpd/treatments', vals);
+      toast(t ? 'Traitement mis à jour' : 'Traitement ajouté au registre');
+      await render();
+    },
+  });
+  const rOpen = (r) => formModal({
+    title: r ? 'Demande de ' + r.type + ' – ' + r.person : 'Enregistrer une demande de droits',
+    intro: '<p class="muted small">Toute demande doit être traitée dans un délai d\'un mois. La décision et sa justification sont conservées.</p>',
+    fields: [
+      { name: 'type', label: 'Type de demande', type: 'select', options: ['Accès', 'Rectification', 'Effacement', 'Limitation', 'Opposition', 'Portabilité'], value: r?.type || 'Accès' },
+      { name: 'person', label: 'Personne concernée (nom ou référence)', required: true, value: r?.person },
+      { name: 'personRef', label: 'Référence interne (identifiant, fiche)', value: r?.personRef },
+      { name: 'channel', label: 'Reçue par', type: 'select', options: ['Email', 'Courrier', 'Téléphone', 'Sur place', 'Formulaire'], value: r?.channel || 'Email' },
+      { name: 'receivedAt', label: 'Date de réception', type: 'date', value: r?.receivedAt || todayISO() },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Reçue', 'En cours', 'Traitée', 'Refusée', 'Clôturée'], value: r?.status || 'Reçue' },
+      { name: 'decision', label: 'Décision / réponse apportée', type: 'textarea', value: r?.decision },
+      { name: 'proof', label: 'Preuve (référence du courrier, capture, export)', value: r?.proof },
+      { name: 'notes', label: 'Notes internes', type: 'textarea', value: r?.notes },
+    ],
+    submitLabel: r ? 'Mettre à jour' : 'Enregistrer la demande',
+    onSubmit: async (vals) => {
+      if (r) await api('PUT', 'rgpd/requests/' + r.id, vals);
+      else await api('POST', 'rgpd/requests', vals);
+      toast(r ? 'Demande mise à jour' : 'Demande enregistrée');
+      await render();
+    },
+  });
+
+  const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
+  $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
+  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
+    b.disabled = true;
+    try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
+    catch (err) { toast(err.message || 'Revue impossible'); b.disabled = false; }
+  }));
+  const nq = $('#rgpd-req-new', v); if (nq) nq.onclick = () => rOpen(null);
+  $$('[data-rgpd-req]', v).forEach((b) => (b.onclick = () => { const r = requests.find((x) => x.id === b.dataset.rgpdReq); if (r) rOpen(r); }));
+  $('#rgpd-dpo', v).onclick = () => {
+    const box = document.createElement('div');
+    box.innerHTML = (processors.length ? processors : [{ name: '', purpose: '', country: '', guarantee: '' }]).map((p, i) => `<div class="proc" data-i="${i}" style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.5rem">
+      <input class="inp" data-p="name" placeholder="Nom du sous-traitant" value="${esc(p.name || '')}">
+      <input class="inp" data-p="purpose" placeholder="Prestation" value="${esc(p.purpose || '')}">
+      <input class="inp" data-p="country" placeholder="Pays d'hébergement" value="${esc(p.country || '')}">
+      <input class="inp" data-p="guarantee" placeholder="Garanties (contrat, clauses types)" value="${esc(p.guarantee || '')}">
+    </div>`).join('');
+    modal(`<h2>DPO et sous-traitants</h2><form id="dpo-form">
+      <label class="f">Nom du DPO<input name="name" value="${esc(dpo.name || '')}"></label>
+      <label class="f">Email du DPO<input name="email" type="email" value="${esc(dpo.email || '')}"></label>
+      <label class="f">Téléphone<input name="phone" value="${esc(dpo.phone || '')}"></label>
+      <label class="f">Adresse<input name="address" value="${esc(dpo.address || '')}"></label>
+      <label class="f">Relais interne (nom)<input name="delegateName" value="${esc(dpo.delegateName || '')}"></label>
+      <label class="f">Email du relais<input name="delegateEmail" type="email" value="${esc(dpo.delegateEmail || '')}"></label>
+      <label class="f">Autorité de contrôle<input name="supervisoryAuthority" value="${esc(dpo.supervisoryAuthority || 'CNIL')}"></label>
+      <label class="f">Lien vers le registre publié (facultatif)<input name="registryUrl" value="${esc(dpo.registryUrl || '')}"></label>
+      <div class="f"><b class="small">Sous-traitants (article 28)</b>${box.innerHTML}</div>
+      <p class="small muted">Un sous-traitant doit offrir des garanties suffisantes : contrat écrit, sécurité, confidentialité, assistance et restitution/suppression des données.</p>
+      <p class="err" data-err></p>
+      <div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
+    </form>`, (root, close) => {
+      $('#dpo-form', root).onsubmit = async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const dpoNext = {}; ['name', 'email', 'phone', 'address', 'delegateName', 'delegateEmail', 'supervisoryAuthority', 'registryUrl'].forEach((k) => { dpoNext[k] = f.elements[k].value.trim(); });
+        const list = $$('.proc', f).map((row) => { const o = {}; $$('[data-p]', row).forEach((i) => { o[i.dataset.p] = i.value.trim(); }); return o; }).filter((p) => p.name);
+        const submit = f.querySelector('[type=submit]'); if (submit) submit.disabled = true;
+        try { await api('PUT', 'rgpd/settings', { dpo: dpoNext, processors: list }); toast('Coordonnées DPO enregistrées'); close(); render(); }
+        catch (err) { $('[data-err]', root).textContent = err.message; if (submit) submit.disabled = false; }
+      };
+    });
+  };
+  $('#rgpd-export', v).onclick = async () => {
+    const btn = $('#rgpd-export', v); btn.disabled = true;
+    try {
+    const data = await api('GET', 'rgpd/export');
+    download('registre-rgpd-' + todayISO() + '.json', new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const rows = [['Traitement', 'Finalité', 'Base légale', 'Personnes', 'Données', 'Destinataires', 'Sous-traitants', 'Conservation', 'Sécurité', 'Transferts', 'Risque', 'AIPD', 'Responsable', 'Revue', 'Statut']];
+    treatments.forEach((t) => rows.push([t.name, t.purpose, t.base, t.subjects, t.categories, t.recipients, t.processors, t.retention, t.security, t.transfers, t.risk, t.aipd ? 'Oui' : 'Non', t.owner, t.reviewAt, t.status]));
+    download('registre-traitements-' + todayISO() + '.csv', new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast('Registre exporté (JSON et CSV)');
+    } catch (err) { toast(err.message || 'Export impossible'); } finally { btn.disabled = false; }
+  };
+  sortableTables(v);
+};
+
+// ---------------- Délégation d'accès par lien ----------------
+ROUTES.partages = async (v) => {
+  if (isTech()) { v.innerHTML = '<div class="card"><p>Les liens de délégation sont réservés à l\'encadrement.</p></div>'; return; }
+  let shares = [];
+  try { shares = await api('GET', 'shares'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const today = todayISO();
+  const state = (s) => s.revokedAt ? 'Révoqué' : (s.expiresAt && s.expiresAt < today ? 'Expiré' : (s.maxUses && s.uses >= s.maxUses ? 'Épuisé' : 'Actif'));
+  const active = shares.filter((s) => state(s) === 'Actif').length;
+  v.innerHTML = `<div class="head"><div><h1>Délégation d'accès par lien</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Un lien donne accès à une seule fiche, en lecture seule, avec une durée et un nombre d'ouvertures limités. Aucun compte n'est créé et le lien se révoque à tout moment.</p></div>
+    <button class="btn primary" id="share-new">${ICON.plus} Créer un lien</button></div>
+  <div class="grid g4 section">
+    ${kpi(shares.length, 'Liens créés', '', '', { icon: 'send', sub: 'Toutes périodes' })}
+    ${kpi(active, 'Liens actifs', active ? 'ok' : '', '', { icon: 'check', sub: 'Utilisables maintenant' })}
+    ${kpi(shares.reduce((n, s) => n + (s.uses || 0), 0), 'Ouvertures', '', '', { icon: 'activity', sub: 'Consultations par lien' })}
+    ${kpi(shares.filter((s) => s.revokedAt).length, 'Révoqués', '', '', { icon: 'shield', sub: 'Accès coupés' })}
+  </div>
+  <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Fiche</th><th>Destinataire</th><th>Créé le</th><th>Expire le</th><th>Ouvertures</th><th>État</th><th data-nosort></th></tr></thead><tbody>
+  ${shares.map((s) => `<tr><td><b>${esc(s.label)}</b><br><span class="muted small">${esc(s.resource)} · ${esc(s.resourceId)}</span></td>
+    <td class="small">${esc(s.recipient || '–')}${s.note ? `<br><span class="muted small">${esc(s.note)}</span>` : ''}</td>
+    <td class="small">${fmtDT(s.createdAt)}</td><td class="small">${rgpdDate(s.expiresAt)}</td>
+    <td class="small">${s.uses || 0} / ${s.maxUses || '∞'}</td>
+    <td>${`<span class="pill ${state(s) === 'Actif' ? 'green' : state(s) === 'Révoqué' ? 'red' : 'orange'}">${state(s)}</span>`}</td>
+    <td><div class="row" style="gap:.3rem"><button class="btn sm" data-copy="${esc(s.token)}">Copier</button><button class="btn sm" data-open="${esc(s.token)}">Ouvrir</button>${!s.revokedAt ? `<button class="btn sm" data-revoke="${esc(s.token)}">Révoquer</button>` : ''}</div></td></tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucun lien. Créez-en un pour transmettre une fiche à un client, un exploitant ou un contrôleur sans lui donner de compte.</div></td></tr>`}
+  </tbody></table></div></div>`;
+
+  const linkOf = (t) => location.origin + '/partage?t=' + encodeURIComponent(t);
+  const copy = async (t) => {
+    const url = linkOf(t);
+    try { await navigator.clipboard.writeText(url); toast('Lien copié : ' + url, 6000); }
+    catch { modal(`<h2>Lien de délégation</h2><p class="small">Copiez ce lien et transmettez-le au destinataire :</p><input class="inp" value="${esc(url)}" readonly onclick="this.select()">`); }
+  };
+  const newShare = async () => {
+    let equipment = [], chantiers = [], documents = [];
+    try {
+      [equipment, chantiers, documents] = await Promise.all([
+        api('GET', 'equipment').catch(() => DF().equipment || []),
+        Promise.resolve(DF().chantiers || []),
+        Promise.resolve(DF().documents || []),
+      ]);
+    } catch { /* */ }
+    const options = [
+      ...((chantiers || []).map((c) => ['chantier:' + c.id, 'Chantier — ' + c.name])),
+      ...((equipment || []).map((e) => ['equipement:' + e.id, 'Équipement — ' + e.name + ' (' + e.id + ')'])),
+      ...((documents || []).map((d) => ['document:' + d.id, 'Document — ' + d.title + (d.ref ? ' (' + d.ref + ')' : '')])),
+    ];
+    if (!options.length) { toast('Aucune fiche disponible à partager. Ajoutez d’abord un chantier, un équipement ou un document.'); return; }
+    formModal({
+      title: 'Créer un lien de délégation',
+      intro: '<p class="muted small">Le destinataire voit uniquement la fiche choisie, sans données personnelles sensibles ni montants. Le lien expire et se révoque.</p>',
+      fields: [
+        { name: 'fiche', label: 'Fiche à partager', type: 'select', options, required: true },
+        { name: 'recipient', label: 'Destinataire (nom / organisme)', value: '', placeholder: 'Client, exploitant réseau, contrôleur…' },
+        { name: 'days', label: 'Durée de validité (jours)', type: 'number', min: 1, max: 365, value: 7 },
+        { name: 'maxUses', label: 'Nombre maximum d\'ouvertures', type: 'number', min: 1, max: 500, value: 25 },
+        { name: 'note', label: 'Message pour le destinataire', type: 'textarea' },
+      ],
+      submitLabel: 'Créer le lien',
+      onSubmit: async (vals) => {
+        const [resource, resourceId] = String(vals.fiche).split(':');
+        const r = await api('POST', 'shares', { resource, resourceId, recipient: vals.recipient, days: vals.days, maxUses: vals.maxUses, note: vals.note });
+        await copy(r.token); render();
+      },
+    });
+  };
+  $('#share-new', v).onclick = newShare;
+  $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
+  $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
+  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
+    b.disabled = true;
+    try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
+    catch (err) { toast(err.message || 'Révocation impossible'); b.disabled = false; }
+  }));
+  sortableTables(v);
+};
+
+// ---------------- Stockage et synchronisation ----------------
+ROUTES.stockage = async (v) => {
+  let est = null;
+  try { est = await navigator.storage.estimate(); } catch { est = null; }
+  let cachesCount = 0, cacheBytes = 0;
+  try {
+    const names = await caches.keys();
+    cachesCount = names.length;
+    for (const n of names) { const c = await caches.open(n); const keys = await c.keys(); cacheBytes += keys.length; }
+  } catch { /* */ }
+  let server = null;
+  if (isAdmin()) { try { server = await api('GET', 'stats/storage'); } catch { server = null; } }
+  const mb = (b) => b == null ? '–' : (b > 1048576 ? (b / 1048576).toFixed(1) + ' Mo' : Math.round(b / 1024) + ' Ko');
+  const used = est ? est.usage : null, quota = est ? est.quota : null;
+  const pct = used && quota ? Math.min(100, (used / quota) * 100) : 0;
+  const queue = S.queue || [];
+  const last = S.lastSync ? fmtDT(S.lastSync) : '–';
+  const top = server ? Object.entries(server.collections || {}).sort((a, b) => (b[1]?.bytes || 0) - (a[1]?.bytes || 0)).slice(0, 8) : [];
+  v.innerHTML = `<div class="head"><div><h1>Stockage et synchronisation</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Ce que l'appareil garde hors ligne, ce qui attend l'envoi et ce que le serveur contient réellement.</p></div>
+    <button class="btn primary" id="sync-now">${ICON.activity} Synchroniser maintenant</button></div>
+  <div class="grid g4 section">
+    ${kpi(mb(used), 'Données locales', pct > 85 ? 'warn' : '', '', { icon: 'box', sub: quota ? 'sur ' + mb(quota) + ' disponibles' : 'estimation indisponible' })}
+    ${kpi(queue.length, 'En attente d\'envoi', queue.length ? 'warn' : 'ok', '', { icon: 'clock', sub: queue.length ? 'Hors ligne ou non confirmé' : 'Tout est envoyé' })}
+    ${kpi((S.rejected || []).length, 'Envois refusés', (S.rejected || []).length ? 'red' : 'ok', '#/envois', { icon: 'alert', sub: 'À vérifier un par un' })}
+    ${kpi(server ? server.totalRecords : '–', 'Fiches sur le serveur', '', '', { icon: 'globe', sub: server ? mb(server.totalBytes) + ' de données' : 'Réservé à l\'administrateur' })}
+  </div>
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.box} Espace de l'appareil</h2>
+      <p class="muted small" style="margin:-.3rem 0 .9rem">Cache de l'application, copies hors ligne et file d'attente.</p>
+      <div class="bar" style="height:10px;background:#E8EEF7;border-radius:99px;overflow:hidden"><div style="height:100%;width:${pct.toFixed(1)}%;background:${pct > 85 ? '#E11D48' : '#2563EB'}"></div></div>
+      <p class="small" style="margin:.5rem 0 0">${used != null ? mb(used) + ' utilisés (' + pct.toFixed(1) + ' % du quota)' : 'Le navigateur ne fournit pas d\'estimation.'}</p>
+      <table style="margin-top:.8rem"><tr><th>Dernière synchronisation</th><td>${esc(last)}</td></tr>
+      <tr><th>File d'attente</th><td>${queue.length} action${queue.length > 1 ? 's' : ''}</td></tr>
+      <tr><th>Envois refusés</th><td>${(S.rejected || []).length}</td></tr>
+      <tr><th>Cache service worker</th><td>${cachesCount} espace${cachesCount > 1 ? 's' : ''} · ${cacheBytes} ressources</td></tr>
+      <tr><th>Mode</th><td>${navigator.onLine ? 'En ligne' : 'Hors ligne'}</td></tr></table>
+      <div class="row" style="margin-top:.8rem"><button class="btn" id="queue-detail">Voir la file d'attente</button><button class="btn" id="clear-local">Vider la copie locale</button></div>
+      <p class="muted small" style="margin-top:.6rem">La copie locale sert uniquement au hors ligne. La vider ne supprime aucune donnée du serveur ; reconnectez-vous pour la reconstituer.</p>
+    </div>
+    <div class="card"><h2>${ICON.globe} Volumétrie serveur</h2>
+      ${server ? `<p class="muted small" style="margin:-.3rem 0 .9rem">Mesurée le ${fmtDT(server.checkedAt)} : ${server.totalRecords} fiches, ${mb(server.totalBytes)}, ${server.historyEntries} entrées d'historique, ${server.photos} photos, ${server.backups} sauvegardes.</p>
+      <div class="list">${top.map(([c, x]) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(c)}</b><br><span class="muted small">${x.count} fiche${x.count > 1 ? 's' : ''}</span></span><span class="small">${mb(x.bytes)}</span></div>`).join('')}</div>
+      <p class="muted small">Les photos et l'historique sont stockés séparément, une clé par élément.</p>` : `<div class="empty">${ICON.shield}Les volumes détaillés sont visibles par l'administrateur.</div>`}
+    </div>
+  </div>`;
+  $('#sync-now', v).onclick = async () => {
+    if (!navigator.onLine) return toast('Hors ligne : la synchronisation reprendra à la reconnexion.');
+    const btn = $('#sync-now', v); btn.disabled = true;
+    try { await sendQueue(); await refresh(); toast('Synchronisation effectuée'); }
+    catch (err) { toast(err.message || 'Synchronisation impossible'); }
+    finally { btn.disabled = false; }
+  };
+  $('#clear-local', v).onclick = async () => {
+    if (!(await confirmBox('Vider la copie locale (cache de l\'appareil) ? Aucune donnée du serveur n\'est supprimée. Les actions en attente seront perdues : vérifiez qu\'il n\'y en a pas.', 'Vider la copie locale'))) return;
+    if ((S.queue || []).length) return toast('Des actions sont encore en attente : envoyez-les avant de vider.');
+    try {
+      await idb.clear();
+      try { const names = await caches.keys(); await Promise.all(names.map((n) => caches.delete(n))); } catch { /* Cache API indisponible */ }
+      toast('Copie locale vidée'); await refresh();
+    } catch (err) { toast(err.message || 'Impossible de vider la copie locale'); }
+  };
+  const qd = $('#queue-detail', v); if (qd) qd.onclick = () => modal(`<h2>File d'attente</h2>${queue.length ? `<div class="list">${queue.map((q) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(q.label || q.path)}</b><br><span class="muted small">${esc(q.method)} ${esc(q.path)} · ${fmtDT(q.at)}</span></span></div>`).join('')}</div>` : '<p class="muted">Aucune action en attente.</p>'}<div class="actions"><button class="btn" data-close>Fermer</button></div>`);
+  paintStatus();
+};
+
+// ---------------- Notifications email (carte des réglages) ----------------
+async function mountNotifCard(slot) {
+  let data = null;
+  try { data = await api('GET', 'notifications'); } catch (e) { slot.innerHTML = `<h2>${ICON.bell} Notifications email</h2><p class="err">${esc(e.message)}</p>`; return; }
+  const s = data.settings;
+  const last = (data.outbox || [])[0];
+  const stPill = (st) => `<span class="pill ${st === 'envoyé' ? 'green' : st === 'échec' ? 'red' : 'orange'}">${esc(st || '–')}</span>`;
+  slot.innerHTML = `<div class="head"><h2>${ICON.bell} Notifications email</h2>${stPill(data.configured ? (s.enabled ? 'activé' : 'prêt') : 'clé absente')}</div>
+    <p class="muted small">Synthèse quotidienne des alertes (habilitations, documents, maintenances, courriers, stocks, sauvegardes) envoyée aux destinataires choisis.</p>
+    <table><tr><th>État</th><td>${s.enabled ? '<span class="pill green">Activé</span>' : '<span class="pill">Désactivé</span>'} ${data.configured ? '' : '<span class="pill orange">RESEND_API_KEY absente : les messages sont enregistrés mais pas envoyés</span>'}</td></tr>
+    <tr><th>Destinataires</th><td>${s.recipients.length ? s.recipients.map(esc).join('<br>') : '<span class="muted">Aucun</span>'}</td></tr>
+    <tr><th>Expéditeur</th><td class="small">${esc(s.from || '–')}</td></tr>
+    <tr><th>Dernière synthèse</th><td class="small">${s.lastSentAt ? fmtDT(s.lastSentAt) + ' · ' + esc(s.lastStatus || '') : '–'}</td></tr></table>
+    <div class="row" style="margin-top:.6rem"><button class="btn" id="notif-conf">Configurer</button><button class="btn" id="notif-test">Envoyer un test</button><button class="btn dark" id="notif-digest">Envoyer la synthèse</button></div>
+    ${last ? `<p class="muted small" style="margin-top:.6rem">Dernier message : ${esc(last.subject)} — ${stPill(last.status)}${last.error ? ' · ' + esc(last.error) : ''}</p>` : ''}`;
+  $('#notif-conf', slot).onclick = () => formModal({
+    title: 'Notifications email',
+    intro: '<p class="muted small">L\'envoi utilise Resend. Sans clé API, rien n\'est envoyé : la synthèse reste consultable dans la boîte d\'envoi.</p>',
+    fields: [
+      { name: 'enabled', label: 'Synthèse quotidienne', type: 'select', options: [['0', 'Désactivée'], ['1', 'Activée']], value: s.enabled ? '1' : '0' },
+      { name: 'from', label: 'Expéditeur', value: s.from, placeholder: 'MIMOUNI Gestion <gestion@votre-domaine.fr>' },
+      { name: 'recipients', label: 'Destinataires (séparés par des virgules)', type: 'textarea', value: (s.recipients || []).join(', ') },
+      { name: 'hHab', label: 'Habilitations : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.habilitations },
+      { name: 'hDoc', label: 'Documents : prévenir X jours avant la revue', type: 'number', min: 0, max: 365, value: s.horizon.documents },
+      { name: 'hMnt', label: 'Maintenances : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.maintenances },
+      { name: 'aHab', label: 'Inclure les habilitations', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.habilitations ? '1' : '0' },
+      { name: 'aDoc', label: 'Inclure la documentation', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.documents ? '1' : '0' },
+      { name: 'aMnt', label: 'Inclure les maintenances', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.maintenances ? '1' : '0' },
+      { name: 'aFlow', label: 'Inclure les courriers', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.courriers ? '1' : '0' },
+      { name: 'aStock', label: 'Inclure les stocks', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.stocks ? '1' : '0' },
+      { name: 'aBackup', label: 'Inclure les sauvegardes', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.sauvegardes ? '1' : '0' },
+    ],
+    submitLabel: 'Enregistrer',
+    onSubmit: async (vals) => {
+      await api('PUT', 'notifications', {
+        enabled: vals.enabled === '1', from: vals.from, recipients: vals.recipients,
+        horizon: { habilitations: Number(vals.hHab), documents: Number(vals.hDoc), maintenances: Number(vals.hMnt) },
+        alerts: { habilitations: vals.aHab === '1', documents: vals.aDoc === '1', maintenances: vals.aMnt === '1', courriers: vals.aFlow === '1', stocks: vals.aStock === '1', sauvegardes: vals.aBackup === '1' },
+      });
+      toast('Réglages de notifications enregistrés'); mountNotifCard(slot);
+    },
+  });
+  $('#notif-test', slot).onclick = async () => {
+    const btn = $('#notif-test', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/test', {});
+      toast(r.status === 'envoyé' ? 'Message de test envoyé à ' + r.to : 'Test non envoyé : ' + (r.error || r.status), 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi du test impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+  $('#notif-digest', slot).onclick = async () => {
+    const btn = $('#notif-digest', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/digest', {});
+      toast('Synthèse : ' + (r.status || '') + ' — ' + (r.total ?? 0) + ' point(s)', 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi de la synthèse impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+}
+
+// ---------------- Page publique d'un lien de délégation ----------------
+async function tryPublicShare() {
+  if (!/^\/partage\/?$/.test(location.pathname)) return false;
+  const app = $('#app');
+  const token = new URLSearchParams(location.search).get('t') || '';
+  const shell = (html) => { app.innerHTML = `<div style="max-width:900px;margin:0 auto;padding:1.2rem">${html}</div>`; };
+  if (!token) { shell(`<div class="card"><h1>Lien incomplet</h1><p>Ce lien ne contient pas de jeton. Demandez un nouveau lien à votre interlocuteur.</p></div>`); return true; }
+  shell('<div class="card"><p>Chargement de la fiche…</p></div>');
+  try {
+    const r = await fetch('/api/public/share/' + encodeURIComponent(token));
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Lien indisponible.');
+    const p = d.payload || {};
+    const fields = (p.fields || []).map(([l, v]) => `<tr><th>${esc(l)}</th><td>${esc(v)}</td></tr>`).join('');
+    const tasks = (p.tasks || []).length ? `<div class="card section"><h2>Tâches en cours</h2><div class="table-wrap"><table><thead><tr><th>Tâche</th><th>Statut</th><th>Échéance</th></tr></thead><tbody>${p.tasks.map((t) => `<tr><td>${esc(t.title)}</td><td>${esc(t.status)}</td><td>${t.due ? esc(fmtD(t.due)) : '–'}</td></tr>`).join('')}</tbody></table></div></div>` : '';
+    const link = p.link ? `<p style="margin-top:.8rem"><a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier</a></p>` : '';
+    shell(`<div class="card section" style="display:flex;gap:.7rem;align-items:center"><span class="brand-mark" style="background:#0B2440;color:#fff;border-radius:10px;width:40px;height:40px;display:grid;place-items:center">${ICON.bolt}</span><div><b>MIMOUNI INDUSTRIEL ÉLECTRICITÉ</b><br><span class="muted small">Fiche transmise en lecture seule</span></div></div>
+      <div class="card section"><div class="head"><div><h1 style="margin-bottom:.2rem">${esc(p.title || d.label)}</h1><p class="muted small" style="margin:0">${esc(d.resource)} · référence ${esc(p.reference || '')}</p></div><span class="pill">Lecture seule</span></div>
+      ${d.recipient ? `<p class="small">Destinataire : <b>${esc(d.recipient)}</b></p>` : ''}
+      ${d.note ? `<div class="notice small">${esc(d.note)}</div>` : ''}
+      <div class="table-wrap"><table><tbody>${fields}</tbody></table></div>${link}</div>
+      ${tasks}
+      <div class="card section"><p class="muted small" style="margin:0">Lien créé le ${esc(fmtDT(d.createdAt))}, valable jusqu'au ${esc(fmtD(d.expiresAt))} · ${d.uses || 0} ouverture(s) sur ${d.maxUses || '∞'}. Aucune donnée personnelle sensible ni montant n'est transmis. Ce lien peut être révoqué à tout moment par son créateur.</p></div>`);
+    document.title = (p.title || 'Fiche partagée') + ' — MIMOUNI';
+  } catch (e) {
+    shell(`<div class="card section"><h1>Lien indisponible</h1><p>${esc(e.message)}</p><p class="muted small">Si le lien a expiré, demandez-en un nouveau à votre interlocuteur.</p></div>`);
+  }
+  return true;
+}
+
+function initAI() {
+  if (document.getElementById('ai-btn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'ai-btn';
+  btn.innerHTML = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8M8 14h5"/></svg>`;
+  btn.title = 'Assistant Grok';
+  btn.style.cssText = 'position:fixed;bottom:1.5rem;right:1.5rem;width:56px;height:56px;border-radius:50%;background:#2563EB;color:#fff;border:none;font-size:1.6rem;box-shadow:0 4px 16px rgba(37,99,235,0.35);z-index:90;cursor:pointer;';
+  document.body.appendChild(btn);
+  btn.onclick = openAI;
+  loadAIHistory();
+}
+let aiHistory = [];
+function loadAIHistory() {
+  try { aiHistory = JSON.parse(localStorage.getItem('mimouni_ai') || '[]'); } catch { aiHistory = []; }
+}
+function saveAIHistory() { localStorage.setItem('mimouni_ai', JSON.stringify(aiHistory.slice(-40))); }
+function openAI() {
+  if (document.querySelector('.ai-panel')) return;
+  const panel = document.createElement('div');
+  panel.className = 'ai-panel';
+  panel.style.cssText = 'position:fixed;bottom:5.2rem;right:1rem;width:min(370px,calc(100vw - 1.5rem));height:min(540px,76vh);background:#FFFFFF;border-radius:18px;box-shadow:0 24px 60px -20px rgba(8,24,49,.45);z-index:91;display:flex;flex-direction:column;overflow:hidden;border:1px solid #E4EAF3;';
+  panel.innerHTML = `
+    <div style="background:linear-gradient(135deg,#0B2440,#1D4ED8);color:#fff;padding:0.8rem 1rem;display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;font-size:0.95rem;letter-spacing:-.01em">Assistant MIMOUNI</span><button id="ai-close" style="background:none;border:none;color:#CBD5E1;font-size:1.3rem;cursor:pointer;line-height:1">×</button></div>
+    <div id="ai-msgs" style="flex:1;overflow-y:auto;padding:0.75rem;background:#F9FAFB"></div>
+    <div style="padding:0.5rem;border-top:1px solid #E5E7EB;display:flex;gap:0.35rem;align-items:center;background:#fff">
+      <button id="ai-mic" title="Parler" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg></button>
+      <input type="file" id="ai-photo" accept="image/*" capture="environment" style="display:none">
+      <button id="ai-cam" title="Photo" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <input id="ai-input" placeholder="Écrivez votre message…" style="flex:1;padding:0.45rem 0.6rem;border:1px solid #D1D5DB;border-radius:8px;font-size:16px;min-width:0;outline:none">
+      <button id="ai-send" style="background:#2563EB;color:#fff;border:none;border-radius:8px;padding:0.45rem 0.7rem;font-size:0.82rem;font-weight:500;cursor:pointer;flex-shrink:0">Envoyer</button>
+    </div>`;
+  document.body.appendChild(panel);
+  document.getElementById('ai-close').onclick = () => panel.remove();
+  const send = (text) => {
+    const q = (text || document.getElementById('ai-input').value).trim(); if (!q) return;
+    document.getElementById('ai-input').value = '';
+    addMsg(q, true);
+    aiHistory.push({ role: 'user', text: q });
+    setTimeout(async () => {
+      const reply = await aiReply(q);
+      const actionMatch = reply.match(/ACTION:\s*(\{.*\})/s);
+      let display = reply.replace(/ACTION:\s*\{.*\}/s, '').trim();
+      addMsg(display || reply, false);
+      if (actionMatch) {
+        try {
+          const action = JSON.parse(actionMatch[1]);
+          const ok = confirm(`Confirmer l'action : ${JSON.stringify(action)} ?`);
+          if (ok) {
+            let result = 'Action non reconnue';
+            if (action.type === 'create_tech') {
+              const r = await api('POST', 'technicians', { firstName: action.firstName, lastName: action.lastName, position: action.position || 'Technicien', active: true });
+              result = 'Technicien créé : ' + r.id;
+            } else if (action.type === 'delete_tech') {
+              await api('DELETE', 'technicians/' + action.id);
+              result = 'Technicien supprimé';
+            } else if (action.type === 'create_chantier') {
+              const r = await api('POST', 'chantiers', { name: action.name, client: action.client || '', status: 'En préparation' });
+              result = 'Chantier créé : ' + r.id;
+            } else if (action.type === 'delete_chantier') {
+              await api('DELETE', 'chantiers/' + action.id);
+              result = 'Chantier supprimé';
+            }
+            addMsg('✅ ' + result, false);
+            await loadData(); render();
+          } else {
+            addMsg('Action annulée.', false);
+          }
+        } catch (e) { addMsg('Erreur action : ' + e.message, false); }
+      }
+      aiHistory.push({ role: 'assistant', text: display || reply });
+      saveAIHistory();
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(display || reply);
+        u.lang = 'fr-FR';
+        speechSynthesis.speak(u);
+      }
+    }, 300);
+  };
+  document.getElementById('ai-send').onclick = () => send();
+  document.getElementById('ai-input').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+  document.getElementById('ai-mic').onclick = () => {
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) { alert('Reconnaissance vocale non supportée sur ce navigateur.'); return; }
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new Rec();
+    rec.lang = 'fr-FR';
+    rec.onresult = (e) => send(e.results[0][0].transcript);
+    rec.start();
+  };
+  document.getElementById('ai-cam').onclick = () => document.getElementById('ai-photo').click();
+  document.getElementById('ai-photo').onchange = (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    addMsg('📷 Photo envoyée', true);
+    setTimeout(() => addMsg('J’ai bien reçu la photo. Pour l’instant je peux analyser les données textuelles de l’application. Dites-moi ce que vous voulez que je fasse avec cette image.', false), 400);
+  };
+  aiHistory.forEach(m => addMsg(m.text, m.role === 'user'));
+  if (!aiHistory.length) addMsg('Comment puis-je vous aider aujourd’hui ?', false);
+}
+function addMsg(text, me) {
+  const box = document.getElementById('ai-msgs');
+  if (!box) return;
+  const div = document.createElement('div');
+  div.style.cssText = `margin:0.25rem 0;padding:0.45rem 0.65rem;border-radius:12px;max-width:82%;white-space:pre-wrap;font-size:0.87rem;line-height:1.35;${me ? 'background:#2563EB;color:#fff;margin-left:auto' : 'background:#fff;color:#1F2937;border:1px solid #E5E7EB'}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+async function aiReply(q) {
+  const d = D();
+  const context = `Données actuelles : ${d.technicians.length} techniciens, ${d.chantiers.length} chantiers (${d.chantiers.filter(c => c.status === 'En cours').length} en cours), ${d.absences.length} absences.
+Techniciens : ${d.technicians.slice(0, 10).map(t => t.id + ':' + t.firstName + ' ' + t.lastName).join(', ')}
+Chantiers : ${d.chantiers.slice(0, 8).map(c => c.id + ':' + c.name).join(', ')}`;
+  try {
+    const r = await fetch('/api/groq', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [
+        { role: 'system', content: `Tu es l'assistant MIMOUNI INDUSTRIEL ÉLECTRICITÉ. Tu peux lire et proposer des modifications.
+Pour proposer une action, termine ta réponse par une ligne exacte :
+ACTION: {type, ...params}
+Types possibles :
+- {type:"create_tech", firstName, lastName, position}
+- {type:"delete_tech", id}
+- {type:"create_chantier", name, client}
+- {type:"delete_chantier", id}
+Sinon, réponds normalement en français.
+${context}` },
+        { role: 'user', content: q }
+      ] })
+    });
+    if (r.ok) {
+      const data = await r.json();
+      const content = data.choices?.[0]?.message?.content;
+      if (content) return content.trim();
+      return 'Réponse reçue mais vide. Détail : ' + JSON.stringify(data).slice(0, 200);
+    } else {
+      return 'Erreur API (' + r.status + ')';
+    }
+  } catch (e) {}
+  const low = q.toLowerCase();
+  if (low.includes('technicien') || low.includes('employé')) return `Vous avez ${d.technicians.length} techniciens.`;
+  if (low.includes('chantier')) return `Il y a ${d.chantiers.length} chantier(s).`;
+  return 'Je peux vous aider sur les techniciens, chantiers et absences.';
+}
+
+// ---------------- Étiquettes QR (génération et impression en lot) ----------------
+const ETQ_FORMATS = {
+  '24': { label: 'Planche A4 — 24 étiquettes (3 × 8)', cols: 3, rows: 8 },
+  '12': { label: 'Planche A4 — 12 étiquettes (2 × 6)', cols: 2, rows: 6 },
+  '6': { label: 'Planche A4 — 6 étiquettes (2 × 3)', cols: 2, rows: 3 },
+  '1': { label: 'Étiquette seule (50 × 30 mm)', cols: 1, rows: 1 },
+};
+ROUTES.etiquettes = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La génération des étiquettes QR est réservée à l\'administrateur.</p></div>'; return; }
+  const all = (DF().equipment || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const q = (PL.etqQ || '').toLowerCase();
+  const fs = PL.etqSite || '';
+  const list = all.filter((e) => (!q || (e.name + ' ' + e.id + ' ' + (e.type || '')).toLowerCase().includes(q)) && (!fs || (e.siteId || siteOfChantier(e.chantierId)) === fs));
+  const sel = new Set((PL.etqSel || []).filter((id) => all.some((e) => e.id === id))); PL.etqSel = [...sel];
+  const disabled = all.filter((e) => e.qrDisabled).length;
+  const printed = all.filter((e) => e.labelPrints).length;
+  v.innerHTML = `<div class="head"><div><h1>Étiquettes QR <span class="muted small">(${all.length} équipements)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Chaque étiquette porte un lien permanent vers la fiche. Sélectionnez les équipements, choisissez la planche, imprimez ou enregistrez le QR en image.</p></div>
+    <div class="row"><button class="btn" id="etq-verify">${ICON.shield} Vérifier le format des liens</button><button class="btn primary" id="etq-print">${ICON.doc} Imprimer la sélection</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(all.length, 'Étiquettes disponibles', '', '', { icon: 'box', sub: `${new Set(all.map((e) => e.siteId || siteOfChantier(e.chantierId))).size} site(s)` })}
+    ${kpi(sel.size, 'Sélection', sel.size ? 'ok' : '', '', { icon: 'check', sub: 'Étiquettes à imprimer' })}
+    ${kpi(printed, 'Déjà imprimées', '', '', { icon: 'doc', sub: `${all.reduce((n, e) => n + (e.labelPrints || 0), 0)} impressions` })}
+    ${kpi(disabled, 'QR désactivés', disabled ? 'red' : 'ok', '', { icon: 'alert', sub: 'Étiquettes à remplacer' })}
+  </div>
+  <div class="card section">
+    <div class="toolbar">
+      <input class="inp" id="etq-q" placeholder="Rechercher un équipement…" value="${esc(PL.etqQ || '')}">
+      <select class="inp" id="etq-site" aria-label="Filtrer par site"><option value="">Tous les sites</option>${sitesList().map((s) => `<option value="${esc(s.id)}" ${fs === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <select class="inp" id="etq-format" aria-label="Format d'impression">${Object.entries(ETQ_FORMATS).map(([k, f]) => `<option value="${k}" ${(PL.etqFormat || '24') === k ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>
+      <button class="btn sm" id="etq-all">Tout sélectionner</button>
+      <button class="btn sm" id="etq-none">Vider</button>
+    </div>
+    <div class="table-wrap"><table data-sort><thead><tr><th data-nosort></th><th>Code</th><th>Désignation</th><th>Site</th><th>État QR</th><th>Impressions</th><th data-nosort></th></tr></thead><tbody>
+    ${list.map((e) => `<tr><td><input type="checkbox" data-etq-pick="${esc(e.id)}" ${sel.has(e.id) ? 'checked' : ''} aria-label="Sélectionner ${esc(e.id)}"></td>
+      <td><b>${esc(e.id)}</b></td><td>${esc(e.name)}${demoTag(e)}</td><td>${sitePill(e.siteId || siteOfChantier(e.chantierId)) || '–'}</td>
+      <td>${e.qrDisabled ? '<span class="pill red">Désactivé</span>' : '<span class="pill green">Actif</span>'}</td>
+      <td class="small">${e.labelPrints ? e.labelPrints : '–'}${e.lastLabelAt ? `<br><span class="muted small">${esc(fmtD(e.lastLabelAt))}</span>` : ''}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-etq-one="${esc(e.id)}">Aperçu</button><button class="btn sm" data-etq-png="${esc(e.id)}">PNG</button><button class="btn sm" data-etq-link="${esc(e.id)}">Lien</button></div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">Aucun équipement ne correspond au filtre.</td></tr>`}
+    </tbody></table></div>
+    <p class="muted small" style="margin:.7rem 0 0">${list.length} étiquette(s) affichée(s) · l'impression en lot est enregistrée dans le journal, étiquette par étiquette.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Aperçu</h2><div id="etq-preview" style="padding:1rem 0"></div></div>`;
+  const saveSel = () => { PL.etqSel = [...sel]; };
+  $$('[data-etq-pick]', v).forEach((c) => (c.onchange = () => {
+    if (c.checked) sel.add(c.dataset.etqPick); else sel.delete(c.dataset.etqPick);
+    saveSel(); render();
+  }));
+  const qi = $('#etq-q', v); if (qi) qi.oninput = (ev) => { PL.etqQ = ev.target.value; clearTimeout(PL.etqT); PL.etqT = setTimeout(() => render().then(() => { const i = $('#etq-q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }), 300); };
+  const si = $('#etq-site', v); if (si) si.onchange = () => { PL.etqSite = si.value; render(); };
+  const fi = $('#etq-format', v); if (fi) fi.onchange = () => { PL.etqFormat = fi.value; };
+  $('#etq-all', v).onclick = () => { list.forEach((e) => sel.add(e.id)); saveSel(); render(); };
+  $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
+  $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+  }));
+  $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
+    if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
+    try {
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const url = qr.createDataURL(12, 4);
+      const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
+      toast('QR enregistré : ' + e.id);
+    } catch (err) { toast('Génération impossible : ' + err.message); }
+  }));
+  $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
+    const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
+    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+  }));
+  $('#etq-verify', v).onclick = async () => {
+    const bad = [];
+    for (const e of all) {
+      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
+      if (id !== expected) bad.push(e.id);
+    }
+    const dead = all.filter((e) => e.qrDisabled);
+    toast(`Contrôle du format : ${all.length - bad.length} lien(s) au format attendu, ${bad.length} anomalie(s) de format, ${dead.length} QR désactivé(s).`, 8000);
+    if (bad.length) modal(`<h2>Liens non conformes</h2><p class="small">Ces étiquettes doivent être réimprimées :</p><ul>${bad.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
+  };
+  $('#etq-print', v).onclick = async () => {
+    const chosen = list.filter((e) => sel.has(e.id));
+    if (!chosen.length) return toast('Sélectionnez au moins un équipement.');
+    const inactive = chosen.filter((e) => e.qrDisabled);
+    if (inactive.length) {
+      toast('Impression bloquée : ' + inactive.length + ' QR désactivé(s). Réactivez-les ou retirez-les de la sélection.');
+      $('#etq-preview', v).innerHTML = '<div class="notice"><b>Étiquettes non imprimées :</b> ' + inactive.map((e) => esc(e.id)).join(', ') + '</div>';
+      return;
+    }
+    const fmt = PL.etqFormat || '24';
+    if (fmt === '1' && chosen.length === 1) return printLabel(chosen[0]);
+    printSheet(chosen, ETQ_FORMATS[fmt]);
+    try {
+      await api('POST', 'equipment/labels', { ids: chosen.map((e) => e.id), format: fmt });
+      await loadData();
+      toast(`${chosen.length} étiquette(s) imprimée(s) et enregistrée(s) dans le journal`, 6000);
+    } catch (err) { toast('Impression faite, enregistrement impossible : ' + err.message, 7000); }
+  };
+  sortableTables(v);
+};
+
+// Impression d'une planche : iframe isolée, pour ne pas dépendre des styles de l'écran.
+function printSheet(equips, fmt) {
+  const per = fmt.cols * fmt.rows;
+  const sheets = [];
+  for (let i = 0; i < equips.length; i += per) sheets.push(equips.slice(i, i + per));
+  const single = fmt.cols === 1 && fmt.rows === 1;
+  const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
+  const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
+        <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
+        <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
+        <div style="font-size:8pt;font-weight:900;font-family:'Courier New',monospace">${esc(e.id)}</div>
+      </div></div>`).join('')}</div>`).join('');
+  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquettes QR MIMOUNI</title><style>
+    @page{size:${single ? '50mm 30mm' : 'A4'};margin:${single ? '0' : '6mm'}}
+    body{margin:0;font-family:system-ui,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .sheet{break-after:page}
+    svg{width:100%;height:100%;display:block}
+  </style></head><body>${body}</body></html>`;
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(f);
+  f.onload = () => {
+    try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('Impression bloquée par le navigateur : ' + e.message); }
+    setTimeout(() => f.remove(), 60000);
+  };
+  f.srcdoc = html;
+}
+
+// ---------------- Preuves et traçabilité ----------------
+const PREUVE_ENTITIES = [['', 'Tous les objets'], ['équipement', 'Équipements'], ['chantier', 'Chantiers'], ['document', 'Documents'], ['courrier', 'Courriers'], ['maintenance', 'Maintenances'], ['technicien', 'Techniciens'], ['pointage', 'Pointages'], ['absence', 'Absences'], ['signalement', 'Signalements'], ['partage', 'Liens de délégation'], ['preuve', 'Preuves'], ['sauvegarde', 'Sauvegardes'], ['notification', 'Notifications'], ['rgpd', 'RGPD']];
+ROUTES.preuves = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La vérification des preuves est réservée à l\'administrateur.</p></div>'; return; }
+  let s = null;
+  try { s = await api('GET', 'preuves'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const from = PL.prFrom || todayISO().slice(0, 4) + '-01-01';
+  const to = PL.prTo || todayISO();
+  const entity = PL.prEntity || '';
+  const actor = PL.prActor || '';
+  v.innerHTML = `<div class="head"><div><h1>Preuves et traçabilité</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Le journal est chaîné : chaque entrée porte l'empreinte de son contenu et la référence de la précédente. Une modification ou une suppression casse la chaîne et devient visible ici.</p></div>
+    <div class="row"><button class="btn" id="pr-verify">${ICON.shield} Vérifier l'intégrité</button><button class="btn primary" id="pr-pack">${ICON.doc} Constituer un paquet de preuve</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(s.entries, 'Entrées du journal', '', '', { icon: 'list', sub: s.legacy ? s.legacy + ' antérieure(s) à la chaîne' : 'Toutes chaînées' })}
+    ${kpi(s.intact ? 'Intègre' : s.anomalies.length + ' anomalie(s)', 'État de la chaîne', s.intact ? 'ok' : 'red', '', { icon: s.intact ? 'check' : 'alert', sub: s.intact ? (s.ruptures.length ? s.ruptures.length + ' rupture(s) de maillon' : 'Aucune altération détectée') : 'Contenu altéré : à analyser' })}
+    ${kpi(s.firstAt ? fmtD(s.firstAt) : '–', 'Première entrée', '', '', { icon: 'clock', sub: s.lastAt ? 'Dernière : ' + fmtD(s.lastAt) : '' })}
+    ${kpi(s.byWho.length, 'Acteurs tracés', '', '', { icon: 'users', sub: s.byWho[0] ? s.byWho[0].key + ' : ' + s.byWho[0].count : '–' })}
+  </div>
+  ${(s.anomalies.length || s.ruptures.length) ? `<div class="card section" style="border-left:4px solid #E11D48"><h2>${ICON.alert} Points à analyser</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>Action</th><th>Nature</th><th>Entrée</th></tr></thead><tbody>${[...s.anomalies, ...s.ruptures].slice(0, 25).map((a) => `<tr><td class="small">${esc(fmtDT(a.at))}</td><td>${esc(a.action || '–')}</td><td><span class="pill ${a.type === 'empreinte' ? 'red' : 'orange'}">${a.type === 'empreinte' ? 'contenu altéré' : 'maillon rompu'}</span></td><td class="small">${esc(a.key)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted small">Un contenu altéré est grave : comparer avec la sauvegarde correspondante. Un maillon rompu peut venir d'une entrée antérieure au chaînage, d'une restauration de sauvegarde ou de deux écritures simultanées entre deux instances serveur. Dans ce dernier cas, aucune donnée n'est perdue : l'entrée reste lisible et son empreinte est valide.</p></div>` : ''}
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.list} Dernières actions</h2>
+      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Acteur</th><th>Action</th><th>Objet</th><th>Détail</th></tr></thead><tbody>
+      ${(s.last || []).map((e) => `<tr><td class="small">${esc(fmtDT(e.at))}</td><td class="small">${esc(e.who || '–')}</td><td class="small">${esc(e.action || '–')}</td><td class="small">${esc(e.entity || '')}${e.id ? ' · ' + esc(e.id) : ''}</td><td class="small">${esc(e.detail || '–')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Journal vide.</td></tr>'}
+      </tbody></table></div>
+    </div>
+    <div class="card"><h2>${ICON.user} Répartition</h2>
+      <h3 style="font-size:.9rem;margin:.4rem 0">Par acteur</h3>
+      <div class="list">${s.byWho.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+      <h3 style="font-size:.9rem;margin:.9rem 0 .4rem">Par objet</h3>
+      <div class="list">${s.byEntity.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+    </div>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Périmètre du paquet de preuve</h2>
+    <div class="toolbar"><label class="f" style="margin:0">Du<input class="inp" type="date" id="pr-from" value="${esc(from)}"></label>
+      <label class="f" style="margin:0">Au<input class="inp" type="date" id="pr-to" value="${esc(to)}"></label>
+      <select class="inp" id="pr-entity" aria-label="Objet">${PREUVE_ENTITIES.map(([k, l]) => `<option value="${esc(k)}" ${entity === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="pr-actor" placeholder="Acteur (identifiant)" value="${esc(actor)}"></div>
+    <p class="muted small">Le paquet contient les entrées de la période, l'état de la chaîne et l'identité de son auteur. Il est lui-même inscrit au journal.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Trace d'une fiche</h2>
+    <div class="toolbar"><select class="inp" id="tr-type">${PREUVE_ENTITIES.filter(([k]) => k && k !== 'preuve' && k !== 'sauvegarde' && k !== 'notification').map(([k, l]) => `<option value="${esc(k)}" ${k === 'équipement' ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="tr-id" placeholder="Identifiant exact (ex. EQ-AB12CD, DOC-123456)" style="flex:1">
+      <button class="btn dark" id="tr-go">Afficher la trace</button></div>
+    <div id="tr-out"></div>
+  </div>`;
+  const bindPr = (id, key) => { const el = $('#' + id, v); if (el) el.onchange = () => { PL[key] = el.value; render(); }; };
+  bindPr('pr-from', 'prFrom'); bindPr('pr-to', 'prTo'); bindPr('pr-entity', 'prEntity');
+  const ac = $('#pr-actor', v); if (ac) ac.onchange = () => { PL.prActor = ac.value; };
+  $('#pr-verify', v).onclick = async () => {
+    const btn = $('#pr-verify', v); btn.disabled = true;
+    try { const r = await api('GET', 'preuves/verify');
+      toast(r.intact ? `Contenus intègres : ${r.checked} entrées vérifiées${r.legacy ? ', ' + r.legacy + ' antérieure(s) au chaînage' : ''}${r.ruptures.length ? ', ' + r.ruptures.length + ' maillon(s) rompu(s)' : ''}.` : `${r.anomalies.length} contenu(s) altéré(s) : à analyser sans délai.`, 9000);
+      render();
+    } catch (err) { toast(err.message || 'Vérification impossible'); btn.disabled = false; }
+  };
+  $('#pr-pack', v).onclick = async () => {
+    if (from && to && from > to) return toast('La date de début doit précéder la date de fin.');
+    const btn = $('#pr-pack', v); btn.disabled = true;
+    try {
+    const qs = new URLSearchParams({ from, to });
+    if (entity) qs.set('entity', entity);
+    if (actor) qs.set('actor', actor);
+    const bundle = await api('GET', 'preuves/export?' + qs.toString());
+    download(`paquet-preuves-${todayISO()}.json`, new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+    const rows = [['Date', 'Acteur', 'Rôle', 'Action', 'Objet', 'Identifiant', 'Détail', 'Empreinte']];
+    bundle.entries.forEach((e) => rows.push([e.at, e.who, e.role, e.action, e.entity, e.id, e.detail, (e.hash || '').slice(0, 16)]));
+    download(`paquet-preuves-${todayISO()}.csv`, new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast(`${bundle.entries.length} entrée(s) exportée(s), contenus ${bundle.verification.intact ? 'intègres' : 'altérés'}`, 8000);
+    await preuvePDF(bundle);
+    } catch (err) { toast(err.message || 'Création du paquet impossible'); } finally { btn.disabled = false; }
+  };
+  $('#tr-go', v).onclick = async () => {
+    const type = $('#tr-type', v).value; const id = $('#tr-id', v).value.trim();
+    if (!id) return toast('Saisissez un identifiant.');
+    const out = $('#tr-out', v); out.innerHTML = '<p class="muted small">Recherche…</p>';
+    try {
+      const r = await api('GET', 'preuves/trace/' + encodeURIComponent(type) + '/' + encodeURIComponent(id));
+      out.innerHTML = r.entries.length ? `<p class="muted small">${r.entries.length} action(s) sur ${esc(type)} ${esc(id)}</p><div class="list">${r.entries.slice().reverse().map((e) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(e.action)}</b><br><span class="muted small">${esc(fmtDT(e.at))} · ${esc(e.who || '–')}${e.detail ? ' · ' + esc(e.detail) : ''}</span></span><span class="pill">${esc((e.hash || '').slice(0, 8) || 'hors chaîne')}</span></div>`).join('')}</div>` : `<div class="empty">Aucune action trouvée pour cet identifiant.</div>`;
+    } catch (err) { out.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+  };
+};
+async function preuvePDF(bundle) {
+  try {
+    await loadScript('/vendor/jspdf.umd.min.js');
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, M = 15; let y = 0;
+    doc.setFillColor(17, 17, 17); doc.rect(0, 0, W, 24, 'F');
+    doc.setFillColor(200, 16, 46); doc.rect(0, 24, W, 2, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
+    doc.text('MIMOUNI INDUSTRIEL ÉLECTRICITÉ', M, 12);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('Attestation de traçabilité', M, 18.5);
+    doc.setTextColor(17, 17, 17); y = 34;
+    doc.setFontSize(10);
+    doc.text('Paquet de preuve établi le ' + new Date().toLocaleString('fr-FR'), M, y); y += 7;
+    doc.text('Période : ' + (bundle.criteria.from || 'origine') + ' au ' + (bundle.criteria.to || 'aujourd\'hui'), M, y); y += 7;
+    doc.text('Objet : ' + (bundle.criteria.entity || 'tous les objets') + ' · Acteur : ' + (bundle.criteria.actor || 'tous'), M, y); y += 10;
+    doc.setFont('helvetica', 'bold');
+    doc.text(bundle.verification.intact ? 'Chaîne d\'intégrité : INTÈGRE' : 'Chaîne d\'intégrité : ANOMALIES DÉTECTÉES', M, y); y += 7;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    doc.text(bundle.verification.checked + ' entrées vérifiées, ' + bundle.verification.legacy + ' antérieure(s) au chaînage, ' + bundle.verification.anomalies.length + ' anomalie(s).', M, y); y += 10;
+    doc.text('Extrait des dernières entrées :', M, y); y += 6;
+    doc.setFontSize(8);
+    bundle.entries.slice(-28).forEach((e) => {
+      if (y > 275) { doc.addPage(); y = 20; }
+      doc.text(String(e.at || '').slice(0, 16) + '  ' + String(e.who || '').slice(0, 18) + '  ' + String(e.action || '').slice(0, 46), M, y); y += 5;
+    });
+    if (y > 250) { doc.addPage(); y = 20; }
+    doc.setFontSize(8); doc.setTextColor(90, 90, 90);
+    doc.text('Document généré automatiquement à partir du journal chaîné. Il ne remplace pas une preuve judiciaire contradictoire.', M, 285);
+    doc.save(`attestation-tracabilite-${todayISO()}.pdf`);
+  } catch (e) { toast('PDF non généré : ' + e.message); }
+}
+[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+    const x = find(b.dataset.rjFix);
+    if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
+    if (x.kind === 'pointage') return sheetForm(x.body, { clientId: x.body.clientId, onDone: async () => { await rejectedRemove(x.qid); render(); } });
+    const skip = ['clientId', 'offline', 'photos', 'baseUpdatedAt', 'clientAt', 'lines', 'correctsId'];
+    const keys = Object.keys(x.body).filter((k) => !skip.includes(k) && ['string', 'number'].includes(typeof x.body[k]));
+    formModal({ title: 'Corriger : ' + x.label, intro: `<p class="err small">Motif du refus : ${esc(x.error)}</p>`, submitLabel: 'Renvoyer', fields: keys.map((k) => ({ name: k, label: k, value: x.body[k], type: typeof x.body[k] === 'number' ? 'number' : 'text' })),
+      onSubmit: async (vals) => { const body = { ...x.body }; keys.forEach((k) => { body[k] = typeof x.body[k] === 'number' ? Number(vals[k]) : vals[k]; }); await resend(x, body); render(); } });
+  }));
+};
+
+ROUTES.profil = async (v) => {
+  v.innerHTML = `<div class="head"><h1>Mon profil</h1></div><div class="card"><table><tr><th>Nom</th><td>${esc(S.me.name)}</td></tr><tr><th>Identifiant</th><td>${esc(S.me.login)}</td></tr><tr><th>Rôle</th><td>${esc(ROLE_LABEL[S.me.role])}</td></tr><tr><th>Version</th><td>${APP_VERSION}</td></tr></table>
+  <div class="row" style="margin-top:.8rem"><button class="btn" id="pw">Changer mon mot de passe</button><button class="btn" id="out">Se déconnecter</button></div></div>`;
+  $('#pw', v).onclick = () => formModal({ title: 'Changer mon mot de passe', fields: [{ name: 'current', label: 'Mot de passe actuel', type: 'password', required: true, autocomplete: 'current-password' }, { name: 'next', label: 'Nouveau mot de passe (10 caractères min.)', type: 'password', required: true, autocomplete: 'new-password' }], onSubmit: async (vals) => { const r = await api('POST', 'me/password', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); toast('Mot de passe changé'); } });
+  $('#out', v).onclick = () => logout();
+  const mfaBox = document.createElement('div'); mfaBox.className = 'card section';
+  mfaBox.innerHTML = `<h2>${ICON.shield} Double authentification</h2><p class="muted small">${S.me.mfa ? 'Active : un code à 6 chiffres est demandé à chaque connexion.' : 'Non active. Recommandé pour les comptes administrateur et chef d\'équipe.'}</p><button class="btn ${S.me.mfa ? '' : 'primary'}" id="mfa-btn">${S.me.mfa ? 'Désactiver' : 'Activer'}</button>`;
+  v.appendChild(mfaBox);
+  $('#mfa-btn', v).onclick = async () => {
+    try {
+      if (S.me.mfa) return formModal({ title: 'Désactiver la double authentification', fields: [{ name: 'password', label: 'Mot de passe', type: 'password', required: true }, { name: 'code', label: 'Code actuel (6 chiffres)', required: true }], onSubmit: async (vals) => { const r = await api('POST', 'me/mfa/disable', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); S.me.mfa = false; toast('Double authentification désactivée'); render(); } });
+      const r = await api('POST', 'me/mfa/setup');
+      modal(`<h2>Activer la double authentification</h2><p class="small">Scannez ce QR code avec une application d'authentification (Google Authenticator, Microsoft Authenticator, Aegis…), ou saisissez la clé : <b>${esc(r.secret)}</b></p><div style="max-width:220px;margin:auto">${qrSVG(r.uri, 4)}</div><form id="mfa-form"><label class="f">Code à 6 chiffres<input name="code" inputmode="numeric" maxlength="6" required></label><p class="err" data-err></p><div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Activer</button></div></form>`, (root, close) => { $('#mfa-form', root).onsubmit = async (e) => { e.preventDefault(); try { await api('POST', 'me/mfa/enable', { code: e.target.code.value.trim() }); S.me.mfa = true; toast('Double authentification activée'); close(); render(); } catch (er) { $('[data-err]', root).textContent = er.message; } }; });
+    } catch (e) { toast(e.message); }
+  };
+};
+ROUTES.plus = async (v) => {
+  const DESCR = { '#/pointage': 'Saisir et valider les heures', '#/materiel': 'Équipements et interventions', '#/techniciens': 'Fiches, habilitations, rôles', '#/absences': 'Congés, arrêts, disponibilité', '#/rapports': 'Synthèses et exports', '#/alertes': 'Habilitations et retards', '#/journal': "Historique des actions", '#/reglages': 'Entreprise, données, sauvegardes', '#/scanner': 'Identifier un équipement', '#/planning': 'Affectations de la semaine', '#/chantiers': 'Tous les chantiers', '#/vehicules': 'Flotte, affectations, contrôles', '#/habilitations': 'Matrice électrique et nucléaire', '#/temps': 'Heures par mois, site et chantier', '#/sites': 'Tous les sites et leurs indicateurs', '#/documents': 'Bibliothèque technique et sécurité', '#/courriers': 'Envois, réceptions et accusés', '#/maintenance': 'Maintenances, contrôles, signalements' };
+  const items = navItems().filter(([href]) => !['#/', '#/chantiers', '#/planning', '#/scanner'].includes(href));
+  v.innerHTML = `<div class="head"><h1>Plus</h1><span class="muted small">${esc(S.me.name)} · ${esc(ROLE_LABEL[S.me.role])}</span></div>
+  <div class="grid g2">
+    <div class="card"><h2>${ICON.menu} Toutes les sections</h2>
+      <div class="tiles" style="margin-top:.8rem">${items.map(([href, ic, lab]) => `<a href="${href}">${ICON[ic]}<span>${esc(lab)}</span>${DESCR[href] ? `<span class="muted small" style="font-weight:500">${esc(DESCR[href])}</span>` : ''}</a>`).join('')}</div>
+    </div>
+    <div class="card"><h2>${ICON.user} Mon compte</h2>
+      <div class="list" style="margin-top:.5rem">
+        <a class="item" href="#/profil" style="text-decoration:none;color:inherit"><span><b>${esc(S.me.name)}</b><br><span class="muted small">${esc(ROLE_LABEL[S.me.role])}</span></span><span class="pill">Profil</span></a>
+        <div class="item"><span><b>Version</b><br><span class="muted small">Application de gestion MIMOUNI</span></span></div>
+        <div class="item"><span><b>Connexion</b><br><span class="muted small" data-net-label>En ligne</span></span><span class="dot" data-net-dot></span></div>
+      </div>
+      <button class="btn bigbtn" id="plus-logout" style="margin-top:1rem">${ICON.logout} Se déconnecter</button>
+    </div>
+  </div>`;
+  const b = $('#plus-logout'); if (b) b.onclick = () => logout();
+  paintStatus();
+};
+
+// ---------------- RGPD et outils DPO ----------------
+const rgpdDate = (d) => (d ? fmtD(d) : '–');
+ROUTES.rgpd = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>Le registre RGPD est réservé à l\'administrateur / DPO.</p></div>'; return; }
+  let treatments = [], requests = [], settings = { dpo: {}, processors: [] };
+  try {
+    [treatments, requests, settings] = await Promise.all([
+      api('GET', 'rgpd/treatments'), api('GET', 'rgpd/requests'), api('GET', 'rgpd/settings'),
+    ]);
+  } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+
+  const today = todayISO();
+  const warnsOf = (t) => {
+    const w = [];
+    if (!t.reviewAt) w.push('Revue non planifiée');
+    else if (t.reviewAt < today) w.push('Revue en retard');
+    if (t.risk === 'Élevé' && !t.aipd) w.push('AIPD à réaliser');
+    if (/hors\s*ue|etats?-unis|usa|inde|chine/i.test(t.transfers || '')) w.push('Transfert hors UE');
+    if (!t.owner) w.push('Responsable non désigné');
+    return w;
+  };
+  const lateReq = (r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status) && r.dueAt && r.dueAt < today;
+  const openReq = requests.filter((r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status));
+  const warnList = treatments.map((t) => ({ t, w: warnsOf(t) })).filter((x) => x.w.length);
+  const dpo = settings.dpo || {};
+  const processors = settings.processors || [];
+
+  v.innerHTML = `<div class="head">
+    <div><h1>Registre RGPD &amp; outils DPO <span class="muted small">(${treatments.length} traitements · ${requests.length} demandes)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Registre des activités de traitement (article 30), demandes d'exercice de droits et suivi des sous-traitants. Registre interne : à faire valider par votre conseil juridique.</p></div>
+    <div class="row"><button class="btn" id="rgpd-export">${ICON.doc} Export du registre</button><button class="btn primary" id="rgpd-new">${ICON.plus} Nouveau traitement</button></div>
+  </div>
+  <div class="grid g4 section">
+    ${kpi(treatments.filter((t) => t.status === 'Actif').length, 'Traitements actifs', '', '', { icon: 'shield', sub: `${processors.length} sous-traitants déclarés` })}
+    ${kpi(warnList.length, 'Points de vigilance', warnList.length ? 'warn' : 'ok', '', { icon: 'alert', sub: 'Revues, AIPD, transferts' })}
+    ${kpi(openReq.length, 'Demandes en cours', openReq.length ? 'warn' : 'ok', '', { icon: 'users', sub: 'Délai de réponse : 1 mois' })}
+    ${kpi(openReq.filter(lateReq).length, 'Demandes en retard', openReq.some(lateReq) ? 'red' : 'ok', '', { icon: 'clock', sub: 'Échéance dépassée' })}
+  </div>
+
+  <div class="card section">
+    <div class="head"><h2>${ICON.shield} Registre des traitements</h2><span class="muted small">Un traitement est archivé, jamais supprimé.</span></div>
+    <div class="table-wrap"><table data-sort><thead><tr><th>Traitement</th><th>Base légale</th><th>Personnes</th><th>Conservation</th><th>Risque</th><th>Revue</th><th>Statut</th><th>Vigilance</th><th data-nosort></th></tr></thead><tbody>
+    ${treatments.map((t) => `<tr>
+      <td><b>${esc(t.name)}</b><br><span class="muted small">${esc(t.purpose).slice(0, 90)}</span></td>
+      <td class="small">${esc(t.base || '–')}</td>
+      <td class="small">${esc(t.subjects || '–')}</td>
+      <td class="small">${esc(t.retention || '–')}</td>
+      <td>${`<span class="pill ${t.risk === 'Élevé' ? 'red' : t.risk === 'Moyen' ? 'orange' : 'green'}">${esc(t.risk || 'Faible')}</span>`}</td>
+      <td class="small">${rgpdDate(t.reviewAt)}${t.reviewAt && t.reviewAt < today ? ' <span class="pill red">retard</span>' : ''}</td>
+      <td>${`<span class="pill ${t.status === 'Actif' ? 'green' : t.status === 'À réviser' ? 'orange' : ''}">${esc(t.status)}</span>`}</td>
+      <td class="small">${warnsOf(t).map((w) => `<span class="pill orange">${esc(w)}</span>`).join(' ') || '<span class="pill green">À jour</span>'}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-rgpd-edit="${esc(t.id)}">Ouvrir</button><button class="btn sm" data-rgpd-review="${esc(t.id)}">Revue</button></div></td>
+    </tr>`).join('') || `<tr><td colspan="9"><div class="empty">Aucun traitement au registre. Commencez par les plus évidents : paie, pointage, habilitations, dosage, vidéosurveillance.</div></td></tr>`}
+    </tbody></table></div>
+  </div>
+
+  <div class="grid g23 section">
+    <div class="card">
+      <div class="head"><h2>${ICON.users} Demandes d'exercice de droits</h2><button class="btn primary sm" id="rgpd-req-new">+ Enregistrer une demande</button></div>
+      <div class="table-wrap"><table data-sort><thead><tr><th>Reçue</th><th>Type</th><th>Personne</th><th>Échéance</th><th>Statut</th><th>Décision</th><th data-nosort></th></tr></thead><tbody>
+      ${requests.map((r) => `<tr>
+        <td class="small">${rgpdDate(r.receivedAt)}</td><td><b>${esc(r.type)}</b></td><td class="small">${esc(r.person)}${r.personRef ? `<br><span class="muted small">${esc(r.personRef)}</span>` : ''}</td>
+        <td class="small">${rgpdDate(r.dueAt)}${lateReq(r) ? ' <span class="pill red">en retard</span>' : (!['Traitée', 'Refusée', 'Clôturée'].includes(r.status) ? (r.dueAt ? ' <span class="pill orange">J-' + daysUntil(r.dueAt) + '</span>' : ' <span class="pill orange">Échéance à définir</span>') : '')}</td>
+        <td>${`<span class="pill ${['Traitée', 'Clôturée'].includes(r.status) ? 'green' : r.status === 'Refusée' ? 'red' : 'orange'}">${esc(r.status)}</span>`}</td>
+        <td class="small">${esc(r.decision || '–')}</td>
+        <td><button class="btn sm" data-rgpd-req="${esc(r.id)}">Traiter</button></td>
+      </tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucune demande enregistrée.</div></td></tr>`}
+      </tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>${ICON.user} Délégué à la protection des données</h2>
+      <table style="margin-top:.5rem"><tr><th>DPO</th><td>${dpo.name ? esc(dpo.name) : '<span class="muted">Non désigné</span>'}</td></tr>
+      <tr><th>Contact</th><td>${dpo.email ? esc(dpo.email) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Relais interne</th><td>${dpo.delegateName ? esc(dpo.delegateName) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Autorité de contrôle</th><td>${esc(dpo.supervisoryAuthority || 'CNIL')}</td></tr></table>
+      <button class="btn" id="rgpd-dpo" style="margin-top:.6rem">Modifier les coordonnées et sous-traitants</button>
+      <p class="muted small" style="margin-top:.6rem">Sous-traitants (article 28) : ${processors.length ? processors.map((p) => esc(p.name) + (p.country ? ' (' + esc(p.country) + ')' : '')).join(' · ') : '<span class="muted">aucun déclaré</span>'}</p>
+    </div>
+  </div>`;
+
+  const tOpen = (t) => formModal({
+    title: t ? 'Traitement : ' + t.name : 'Nouveau traitement',
+    intro: '<p class="muted small">Renseignez la finalité, la base légale, les données et la durée de conservation. Une AIPD est nécessaire pour les traitements à risque élevé.</p>',
+    fields: [
+      { name: 'name', label: 'Nom du traitement', required: true, value: t?.name, placeholder: 'Paie et gestion du personnel' },
+      { name: 'purpose', label: 'Finalité (pourquoi ces données ?)', type: 'textarea', required: true, value: t?.purpose },
+      { name: 'base', label: 'Base légale', type: 'select', options: ['Contrat de travail', 'Obligation légale', 'Intérêt légitime', 'Consentement', 'Mission d\'intérêt public', 'Exécution d\'un contrat'], value: t?.base || 'Obligation légale' },
+      { name: 'subjects', label: 'Personnes concernées', value: t?.subjects, placeholder: 'Salariés, intérimaires, sous-traitants' },
+      { name: 'categories', label: 'Catégories de données', type: 'textarea', value: t?.categories, placeholder: 'Identité, coordonnées, contrat, pointage, habilitations' },
+      { name: 'recipients', label: 'Destinataires internes / externes', value: t?.recipients },
+      { name: 'processors', label: 'Sous-traitants (noms)', value: t?.processors, placeholder: 'Hébergeur, cabinet comptable' },
+      { name: 'retention', label: 'Durée de conservation', required: true, value: t?.retention, placeholder: '5 ans après la fin du contrat' },
+      { name: 'security', label: 'Mesures de sécurité', type: 'textarea', value: t?.security, placeholder: 'Comptes nominatifs, droits par rôle, journalisation, sauvegardes, chiffrement en transit' },
+      { name: 'transfers', label: 'Transferts hors Union européenne', value: t?.transfers },
+      { name: 'risk', label: 'Niveau de risque', type: 'select', options: ['Faible', 'Moyen', 'Élevé'], value: t?.risk || 'Faible' },
+      { name: 'aipd', label: 'Analyse d\'impact (AIPD) réalisée', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: t?.aipd ? '1' : '0' },
+      { name: 'owner', label: 'Responsable du traitement / DPO', value: t?.owner },
+      { name: 'reviewAt', label: 'Prochaine revue', type: 'date', value: t?.reviewAt },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Actif', 'À réviser', 'Archivé'], value: t?.status || 'Actif' },
+    ],
+    submitLabel: t ? 'Enregistrer' : 'Créer le traitement',
+    onSubmit: async (vals) => {
+      if (t) await api('PUT', 'rgpd/treatments/' + t.id, vals);
+      else await api('POST', 'rgpd/treatments', vals);
+      toast(t ? 'Traitement mis à jour' : 'Traitement ajouté au registre');
+      await render();
+    },
+  });
+  const rOpen = (r) => formModal({
+    title: r ? 'Demande de ' + r.type + ' – ' + r.person : 'Enregistrer une demande de droits',
+    intro: '<p class="muted small">Toute demande doit être traitée dans un délai d\'un mois. La décision et sa justification sont conservées.</p>',
+    fields: [
+      { name: 'type', label: 'Type de demande', type: 'select', options: ['Accès', 'Rectification', 'Effacement', 'Limitation', 'Opposition', 'Portabilité'], value: r?.type || 'Accès' },
+      { name: 'person', label: 'Personne concernée (nom ou référence)', required: true, value: r?.person },
+      { name: 'personRef', label: 'Référence interne (identifiant, fiche)', value: r?.personRef },
+      { name: 'channel', label: 'Reçue par', type: 'select', options: ['Email', 'Courrier', 'Téléphone', 'Sur place', 'Formulaire'], value: r?.channel || 'Email' },
+      { name: 'receivedAt', label: 'Date de réception', type: 'date', value: r?.receivedAt || todayISO() },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Reçue', 'En cours', 'Traitée', 'Refusée', 'Clôturée'], value: r?.status || 'Reçue' },
+      { name: 'decision', label: 'Décision / réponse apportée', type: 'textarea', value: r?.decision },
+      { name: 'proof', label: 'Preuve (référence du courrier, capture, export)', value: r?.proof },
+      { name: 'notes', label: 'Notes internes', type: 'textarea', value: r?.notes },
+    ],
+    submitLabel: r ? 'Mettre à jour' : 'Enregistrer la demande',
+    onSubmit: async (vals) => {
+      if (r) await api('PUT', 'rgpd/requests/' + r.id, vals);
+      else await api('POST', 'rgpd/requests', vals);
+      toast(r ? 'Demande mise à jour' : 'Demande enregistrée');
+      await render();
+    },
+  });
+
+  const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
+  $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
+  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
+    b.disabled = true;
+    try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
+    catch (err) { toast(err.message || 'Revue impossible'); b.disabled = false; }
+  }));
+  const nq = $('#rgpd-req-new', v); if (nq) nq.onclick = () => rOpen(null);
+  $$('[data-rgpd-req]', v).forEach((b) => (b.onclick = () => { const r = requests.find((x) => x.id === b.dataset.rgpdReq); if (r) rOpen(r); }));
+  $('#rgpd-dpo', v).onclick = () => {
+    const box = document.createElement('div');
+    box.innerHTML = (processors.length ? processors : [{ name: '', purpose: '', country: '', guarantee: '' }]).map((p, i) => `<div class="proc" data-i="${i}" style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.5rem">
+      <input class="inp" data-p="name" placeholder="Nom du sous-traitant" value="${esc(p.name || '')}">
+      <input class="inp" data-p="purpose" placeholder="Prestation" value="${esc(p.purpose || '')}">
+      <input class="inp" data-p="country" placeholder="Pays d'hébergement" value="${esc(p.country || '')}">
+      <input class="inp" data-p="guarantee" placeholder="Garanties (contrat, clauses types)" value="${esc(p.guarantee || '')}">
+    </div>`).join('');
+    modal(`<h2>DPO et sous-traitants</h2><form id="dpo-form">
+      <label class="f">Nom du DPO<input name="name" value="${esc(dpo.name || '')}"></label>
+      <label class="f">Email du DPO<input name="email" type="email" value="${esc(dpo.email || '')}"></label>
+      <label class="f">Téléphone<input name="phone" value="${esc(dpo.phone || '')}"></label>
+      <label class="f">Adresse<input name="address" value="${esc(dpo.address || '')}"></label>
+      <label class="f">Relais interne (nom)<input name="delegateName" value="${esc(dpo.delegateName || '')}"></label>
+      <label class="f">Email du relais<input name="delegateEmail" type="email" value="${esc(dpo.delegateEmail || '')}"></label>
+      <label class="f">Autorité de contrôle<input name="supervisoryAuthority" value="${esc(dpo.supervisoryAuthority || 'CNIL')}"></label>
+      <label class="f">Lien vers le registre publié (facultatif)<input name="registryUrl" value="${esc(dpo.registryUrl || '')}"></label>
+      <div class="f"><b class="small">Sous-traitants (article 28)</b>${box.innerHTML}</div>
+      <p class="small muted">Un sous-traitant doit offrir des garanties suffisantes : contrat écrit, sécurité, confidentialité, assistance et restitution/suppression des données.</p>
+      <p class="err" data-err></p>
+      <div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
+    </form>`, (root, close) => {
+      $('#dpo-form', root).onsubmit = async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const dpoNext = {}; ['name', 'email', 'phone', 'address', 'delegateName', 'delegateEmail', 'supervisoryAuthority', 'registryUrl'].forEach((k) => { dpoNext[k] = f.elements[k].value.trim(); });
+        const list = $$('.proc', f).map((row) => { const o = {}; $$('[data-p]', row).forEach((i) => { o[i.dataset.p] = i.value.trim(); }); return o; }).filter((p) => p.name);
+        const submit = f.querySelector('[type=submit]'); if (submit) submit.disabled = true;
+        try { await api('PUT', 'rgpd/settings', { dpo: dpoNext, processors: list }); toast('Coordonnées DPO enregistrées'); close(); render(); }
+        catch (err) { $('[data-err]', root).textContent = err.message; if (submit) submit.disabled = false; }
+      };
+    });
+  };
+  $('#rgpd-export', v).onclick = async () => {
+    const btn = $('#rgpd-export', v); btn.disabled = true;
+    try {
+    const data = await api('GET', 'rgpd/export');
+    download('registre-rgpd-' + todayISO() + '.json', new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const rows = [['Traitement', 'Finalité', 'Base légale', 'Personnes', 'Données', 'Destinataires', 'Sous-traitants', 'Conservation', 'Sécurité', 'Transferts', 'Risque', 'AIPD', 'Responsable', 'Revue', 'Statut']];
+    treatments.forEach((t) => rows.push([t.name, t.purpose, t.base, t.subjects, t.categories, t.recipients, t.processors, t.retention, t.security, t.transfers, t.risk, t.aipd ? 'Oui' : 'Non', t.owner, t.reviewAt, t.status]));
+    download('registre-traitements-' + todayISO() + '.csv', new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast('Registre exporté (JSON et CSV)');
+    } catch (err) { toast(err.message || 'Export impossible'); } finally { btn.disabled = false; }
+  };
+  sortableTables(v);
+};
+
+// ---------------- Délégation d'accès par lien ----------------
+ROUTES.partages = async (v) => {
+  if (isTech()) { v.innerHTML = '<div class="card"><p>Les liens de délégation sont réservés à l\'encadrement.</p></div>'; return; }
+  let shares = [];
+  try { shares = await api('GET', 'shares'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const today = todayISO();
+  const state = (s) => s.revokedAt ? 'Révoqué' : (s.expiresAt && s.expiresAt < today ? 'Expiré' : (s.maxUses && s.uses >= s.maxUses ? 'Épuisé' : 'Actif'));
+  const active = shares.filter((s) => state(s) === 'Actif').length;
+  v.innerHTML = `<div class="head"><div><h1>Délégation d'accès par lien</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Un lien donne accès à une seule fiche, en lecture seule, avec une durée et un nombre d'ouvertures limités. Aucun compte n'est créé et le lien se révoque à tout moment.</p></div>
+    <button class="btn primary" id="share-new">${ICON.plus} Créer un lien</button></div>
+  <div class="grid g4 section">
+    ${kpi(shares.length, 'Liens créés', '', '', { icon: 'send', sub: 'Toutes périodes' })}
+    ${kpi(active, 'Liens actifs', active ? 'ok' : '', '', { icon: 'check', sub: 'Utilisables maintenant' })}
+    ${kpi(shares.reduce((n, s) => n + (s.uses || 0), 0), 'Ouvertures', '', '', { icon: 'activity', sub: 'Consultations par lien' })}
+    ${kpi(shares.filter((s) => s.revokedAt).length, 'Révoqués', '', '', { icon: 'shield', sub: 'Accès coupés' })}
+  </div>
+  <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Fiche</th><th>Destinataire</th><th>Créé le</th><th>Expire le</th><th>Ouvertures</th><th>État</th><th data-nosort></th></tr></thead><tbody>
+  ${shares.map((s) => `<tr><td><b>${esc(s.label)}</b><br><span class="muted small">${esc(s.resource)} · ${esc(s.resourceId)}</span></td>
+    <td class="small">${esc(s.recipient || '–')}${s.note ? `<br><span class="muted small">${esc(s.note)}</span>` : ''}</td>
+    <td class="small">${fmtDT(s.createdAt)}</td><td class="small">${rgpdDate(s.expiresAt)}</td>
+    <td class="small">${s.uses || 0} / ${s.maxUses || '∞'}</td>
+    <td>${`<span class="pill ${state(s) === 'Actif' ? 'green' : state(s) === 'Révoqué' ? 'red' : 'orange'}">${state(s)}</span>`}</td>
+    <td><div class="row" style="gap:.3rem"><button class="btn sm" data-copy="${esc(s.token)}">Copier</button><button class="btn sm" data-open="${esc(s.token)}">Ouvrir</button>${!s.revokedAt ? `<button class="btn sm" data-revoke="${esc(s.token)}">Révoquer</button>` : ''}</div></td></tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucun lien. Créez-en un pour transmettre une fiche à un client, un exploitant ou un contrôleur sans lui donner de compte.</div></td></tr>`}
+  </tbody></table></div></div>`;
+
+  const linkOf = (t) => location.origin + '/partage?t=' + encodeURIComponent(t);
+  const copy = async (t) => {
+    const url = linkOf(t);
+    try { await navigator.clipboard.writeText(url); toast('Lien copié : ' + url, 6000); }
+    catch { modal(`<h2>Lien de délégation</h2><p class="small">Copiez ce lien et transmettez-le au destinataire :</p><input class="inp" value="${esc(url)}" readonly onclick="this.select()">`); }
+  };
+  const newShare = async () => {
+    let equipment = [], chantiers = [], documents = [];
+    try {
+      [equipment, chantiers, documents] = await Promise.all([
+        api('GET', 'equipment').catch(() => DF().equipment || []),
+        Promise.resolve(DF().chantiers || []),
+        Promise.resolve(DF().documents || []),
+      ]);
+    } catch { /* */ }
+    const options = [
+      ...((chantiers || []).map((c) => ['chantier:' + c.id, 'Chantier — ' + c.name])),
+      ...((equipment || []).map((e) => ['equipement:' + e.id, 'Équipement — ' + e.name + ' (' + e.id + ')'])),
+      ...((documents || []).map((d) => ['document:' + d.id, 'Document — ' + d.title + (d.ref ? ' (' + d.ref + ')' : '')])),
+    ];
+    if (!options.length) { toast('Aucune fiche disponible à partager. Ajoutez d’abord un chantier, un équipement ou un document.'); return; }
+    formModal({
+      title: 'Créer un lien de délégation',
+      intro: '<p class="muted small">Le destinataire voit uniquement la fiche choisie, sans données personnelles sensibles ni montants. Le lien expire et se révoque.</p>',
+      fields: [
+        { name: 'fiche', label: 'Fiche à partager', type: 'select', options, required: true },
+        { name: 'recipient', label: 'Destinataire (nom / organisme)', value: '', placeholder: 'Client, exploitant réseau, contrôleur…' },
+        { name: 'days', label: 'Durée de validité (jours)', type: 'number', min: 1, max: 365, value: 7 },
+        { name: 'maxUses', label: 'Nombre maximum d\'ouvertures', type: 'number', min: 1, max: 500, value: 25 },
+        { name: 'note', label: 'Message pour le destinataire', type: 'textarea' },
+      ],
+      submitLabel: 'Créer le lien',
+      onSubmit: async (vals) => {
+        const [resource, resourceId] = String(vals.fiche).split(':');
+        const r = await api('POST', 'shares', { resource, resourceId, recipient: vals.recipient, days: vals.days, maxUses: vals.maxUses, note: vals.note });
+        await copy(r.token); render();
+      },
+    });
+  };
+  $('#share-new', v).onclick = newShare;
+  $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
+  $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
+  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
+    b.disabled = true;
+    try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
+    catch (err) { toast(err.message || 'Révocation impossible'); b.disabled = false; }
+  }));
+  sortableTables(v);
+};
+
+// ---------------- Stockage et synchronisation ----------------
+ROUTES.stockage = async (v) => {
+  let est = null;
+  try { est = await navigator.storage.estimate(); } catch { est = null; }
+  let cachesCount = 0, cacheBytes = 0;
+  try {
+    const names = await caches.keys();
+    cachesCount = names.length;
+    for (const n of names) { const c = await caches.open(n); const keys = await c.keys(); cacheBytes += keys.length; }
+  } catch { /* */ }
+  let server = null;
+  if (isAdmin()) { try { server = await api('GET', 'stats/storage'); } catch { server = null; } }
+  const mb = (b) => b == null ? '–' : (b > 1048576 ? (b / 1048576).toFixed(1) + ' Mo' : Math.round(b / 1024) + ' Ko');
+  const used = est ? est.usage : null, quota = est ? est.quota : null;
+  const pct = used && quota ? Math.min(100, (used / quota) * 100) : 0;
+  const queue = S.queue || [];
+  const last = S.lastSync ? fmtDT(S.lastSync) : '–';
+  const top = server ? Object.entries(server.collections || {}).sort((a, b) => (b[1]?.bytes || 0) - (a[1]?.bytes || 0)).slice(0, 8) : [];
+  v.innerHTML = `<div class="head"><div><h1>Stockage et synchronisation</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Ce que l'appareil garde hors ligne, ce qui attend l'envoi et ce que le serveur contient réellement.</p></div>
+    <button class="btn primary" id="sync-now">${ICON.activity} Synchroniser maintenant</button></div>
+  <div class="grid g4 section">
+    ${kpi(mb(used), 'Données locales', pct > 85 ? 'warn' : '', '', { icon: 'box', sub: quota ? 'sur ' + mb(quota) + ' disponibles' : 'estimation indisponible' })}
+    ${kpi(queue.length, 'En attente d\'envoi', queue.length ? 'warn' : 'ok', '', { icon: 'clock', sub: queue.length ? 'Hors ligne ou non confirmé' : 'Tout est envoyé' })}
+    ${kpi((S.rejected || []).length, 'Envois refusés', (S.rejected || []).length ? 'red' : 'ok', '#/envois', { icon: 'alert', sub: 'À vérifier un par un' })}
+    ${kpi(server ? server.totalRecords : '–', 'Fiches sur le serveur', '', '', { icon: 'globe', sub: server ? mb(server.totalBytes) + ' de données' : 'Réservé à l\'administrateur' })}
+  </div>
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.box} Espace de l'appareil</h2>
+      <p class="muted small" style="margin:-.3rem 0 .9rem">Cache de l'application, copies hors ligne et file d'attente.</p>
+      <div class="bar" style="height:10px;background:#E8EEF7;border-radius:99px;overflow:hidden"><div style="height:100%;width:${pct.toFixed(1)}%;background:${pct > 85 ? '#E11D48' : '#2563EB'}"></div></div>
+      <p class="small" style="margin:.5rem 0 0">${used != null ? mb(used) + ' utilisés (' + pct.toFixed(1) + ' % du quota)' : 'Le navigateur ne fournit pas d\'estimation.'}</p>
+      <table style="margin-top:.8rem"><tr><th>Dernière synchronisation</th><td>${esc(last)}</td></tr>
+      <tr><th>File d'attente</th><td>${queue.length} action${queue.length > 1 ? 's' : ''}</td></tr>
+      <tr><th>Envois refusés</th><td>${(S.rejected || []).length}</td></tr>
+      <tr><th>Cache service worker</th><td>${cachesCount} espace${cachesCount > 1 ? 's' : ''} · ${cacheBytes} ressources</td></tr>
+      <tr><th>Mode</th><td>${navigator.onLine ? 'En ligne' : 'Hors ligne'}</td></tr></table>
+      <div class="row" style="margin-top:.8rem"><button class="btn" id="queue-detail">Voir la file d'attente</button><button class="btn" id="clear-local">Vider la copie locale</button></div>
+      <p class="muted small" style="margin-top:.6rem">La copie locale sert uniquement au hors ligne. La vider ne supprime aucune donnée du serveur ; reconnectez-vous pour la reconstituer.</p>
+    </div>
+    <div class="card"><h2>${ICON.globe} Volumétrie serveur</h2>
+      ${server ? `<p class="muted small" style="margin:-.3rem 0 .9rem">Mesurée le ${fmtDT(server.checkedAt)} : ${server.totalRecords} fiches, ${mb(server.totalBytes)}, ${server.historyEntries} entrées d'historique, ${server.photos} photos, ${server.backups} sauvegardes.</p>
+      <div class="list">${top.map(([c, x]) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(c)}</b><br><span class="muted small">${x.count} fiche${x.count > 1 ? 's' : ''}</span></span><span class="small">${mb(x.bytes)}</span></div>`).join('')}</div>
+      <p class="muted small">Les photos et l'historique sont stockés séparément, une clé par élément.</p>` : `<div class="empty">${ICON.shield}Les volumes détaillés sont visibles par l'administrateur.</div>`}
+    </div>
+  </div>`;
+  $('#sync-now', v).onclick = async () => {
+    if (!navigator.onLine) return toast('Hors ligne : la synchronisation reprendra à la reconnexion.');
+    const btn = $('#sync-now', v); btn.disabled = true;
+    try { await sendQueue(); await refresh(); toast('Synchronisation effectuée'); }
+    catch (err) { toast(err.message || 'Synchronisation impossible'); }
+    finally { btn.disabled = false; }
+  };
+  $('#clear-local', v).onclick = async () => {
+    if (!(await confirmBox('Vider la copie locale (cache de l\'appareil) ? Aucune donnée du serveur n\'est supprimée. Les actions en attente seront perdues : vérifiez qu\'il n\'y en a pas.', 'Vider la copie locale'))) return;
+    if ((S.queue || []).length) return toast('Des actions sont encore en attente : envoyez-les avant de vider.');
+    try {
+      await idb.clear();
+      try { const names = await caches.keys(); await Promise.all(names.map((n) => caches.delete(n))); } catch { /* Cache API indisponible */ }
+      toast('Copie locale vidée'); await refresh();
+    } catch (err) { toast(err.message || 'Impossible de vider la copie locale'); }
+  };
+  const qd = $('#queue-detail', v); if (qd) qd.onclick = () => modal(`<h2>File d'attente</h2>${queue.length ? `<div class="list">${queue.map((q) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(q.label || q.path)}</b><br><span class="muted small">${esc(q.method)} ${esc(q.path)} · ${fmtDT(q.at)}</span></span></div>`).join('')}</div>` : '<p class="muted">Aucune action en attente.</p>'}<div class="actions"><button class="btn" data-close>Fermer</button></div>`);
+  paintStatus();
+};
+
+// ---------------- Notifications email (carte des réglages) ----------------
+async function mountNotifCard(slot) {
+  let data = null;
+  try { data = await api('GET', 'notifications'); } catch (e) { slot.innerHTML = `<h2>${ICON.bell} Notifications email</h2><p class="err">${esc(e.message)}</p>`; return; }
+  const s = data.settings;
+  const last = (data.outbox || [])[0];
+  const stPill = (st) => `<span class="pill ${st === 'envoyé' ? 'green' : st === 'échec' ? 'red' : 'orange'}">${esc(st || '–')}</span>`;
+  slot.innerHTML = `<div class="head"><h2>${ICON.bell} Notifications email</h2>${stPill(data.configured ? (s.enabled ? 'activé' : 'prêt') : 'clé absente')}</div>
+    <p class="muted small">Synthèse quotidienne des alertes (habilitations, documents, maintenances, courriers, stocks, sauvegardes) envoyée aux destinataires choisis.</p>
+    <table><tr><th>État</th><td>${s.enabled ? '<span class="pill green">Activé</span>' : '<span class="pill">Désactivé</span>'} ${data.configured ? '' : '<span class="pill orange">RESEND_API_KEY absente : les messages sont enregistrés mais pas envoyés</span>'}</td></tr>
+    <tr><th>Destinataires</th><td>${s.recipients.length ? s.recipients.map(esc).join('<br>') : '<span class="muted">Aucun</span>'}</td></tr>
+    <tr><th>Expéditeur</th><td class="small">${esc(s.from || '–')}</td></tr>
+    <tr><th>Dernière synthèse</th><td class="small">${s.lastSentAt ? fmtDT(s.lastSentAt) + ' · ' + esc(s.lastStatus || '') : '–'}</td></tr></table>
+    <div class="row" style="margin-top:.6rem"><button class="btn" id="notif-conf">Configurer</button><button class="btn" id="notif-test">Envoyer un test</button><button class="btn dark" id="notif-digest">Envoyer la synthèse</button></div>
+    ${last ? `<p class="muted small" style="margin-top:.6rem">Dernier message : ${esc(last.subject)} — ${stPill(last.status)}${last.error ? ' · ' + esc(last.error) : ''}</p>` : ''}`;
+  $('#notif-conf', slot).onclick = () => formModal({
+    title: 'Notifications email',
+    intro: '<p class="muted small">L\'envoi utilise Resend. Sans clé API, rien n\'est envoyé : la synthèse reste consultable dans la boîte d\'envoi.</p>',
+    fields: [
+      { name: 'enabled', label: 'Synthèse quotidienne', type: 'select', options: [['0', 'Désactivée'], ['1', 'Activée']], value: s.enabled ? '1' : '0' },
+      { name: 'from', label: 'Expéditeur', value: s.from, placeholder: 'MIMOUNI Gestion <gestion@votre-domaine.fr>' },
+      { name: 'recipients', label: 'Destinataires (séparés par des virgules)', type: 'textarea', value: (s.recipients || []).join(', ') },
+      { name: 'hHab', label: 'Habilitations : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.habilitations },
+      { name: 'hDoc', label: 'Documents : prévenir X jours avant la revue', type: 'number', min: 0, max: 365, value: s.horizon.documents },
+      { name: 'hMnt', label: 'Maintenances : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.maintenances },
+      { name: 'aHab', label: 'Inclure les habilitations', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.habilitations ? '1' : '0' },
+      { name: 'aDoc', label: 'Inclure la documentation', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.documents ? '1' : '0' },
+      { name: 'aMnt', label: 'Inclure les maintenances', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.maintenances ? '1' : '0' },
+      { name: 'aFlow', label: 'Inclure les courriers', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.courriers ? '1' : '0' },
+      { name: 'aStock', label: 'Inclure les stocks', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.stocks ? '1' : '0' },
+      { name: 'aBackup', label: 'Inclure les sauvegardes', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.sauvegardes ? '1' : '0' },
+    ],
+    submitLabel: 'Enregistrer',
+    onSubmit: async (vals) => {
+      await api('PUT', 'notifications', {
+        enabled: vals.enabled === '1', from: vals.from, recipients: vals.recipients,
+        horizon: { habilitations: Number(vals.hHab), documents: Number(vals.hDoc), maintenances: Number(vals.hMnt) },
+        alerts: { habilitations: vals.aHab === '1', documents: vals.aDoc === '1', maintenances: vals.aMnt === '1', courriers: vals.aFlow === '1', stocks: vals.aStock === '1', sauvegardes: vals.aBackup === '1' },
+      });
+      toast('Réglages de notifications enregistrés'); mountNotifCard(slot);
+    },
+  });
+  $('#notif-test', slot).onclick = async () => {
+    const btn = $('#notif-test', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/test', {});
+      toast(r.status === 'envoyé' ? 'Message de test envoyé à ' + r.to : 'Test non envoyé : ' + (r.error || r.status), 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi du test impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+  $('#notif-digest', slot).onclick = async () => {
+    const btn = $('#notif-digest', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/digest', {});
+      toast('Synthèse : ' + (r.status || '') + ' — ' + (r.total ?? 0) + ' point(s)', 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi de la synthèse impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+}
+
+// ---------------- Page publique d'un lien de délégation ----------------
+async function tryPublicShare() {
+  if (!/^\/partage\/?$/.test(location.pathname)) return false;
+  const app = $('#app');
+  const token = new URLSearchParams(location.search).get('t') || '';
+  const shell = (html) => { app.innerHTML = `<div style="max-width:900px;margin:0 auto;padding:1.2rem">${html}</div>`; };
+  if (!token) { shell(`<div class="card"><h1>Lien incomplet</h1><p>Ce lien ne contient pas de jeton. Demandez un nouveau lien à votre interlocuteur.</p></div>`); return true; }
+  shell('<div class="card"><p>Chargement de la fiche…</p></div>');
+  try {
+    const r = await fetch('/api/public/share/' + encodeURIComponent(token));
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Lien indisponible.');
+    const p = d.payload || {};
+    const fields = (p.fields || []).map(([l, v]) => `<tr><th>${esc(l)}</th><td>${esc(v)}</td></tr>`).join('');
+    const tasks = (p.tasks || []).length ? `<div class="card section"><h2>Tâches en cours</h2><div class="table-wrap"><table><thead><tr><th>Tâche</th><th>Statut</th><th>Échéance</th></tr></thead><tbody>${p.tasks.map((t) => `<tr><td>${esc(t.title)}</td><td>${esc(t.status)}</td><td>${t.due ? esc(fmtD(t.due)) : '–'}</td></tr>`).join('')}</tbody></table></div></div>` : '';
+    const link = p.link ? `<p style="margin-top:.8rem"><a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier</a></p>` : '';
+    shell(`<div class="card section" style="display:flex;gap:.7rem;align-items:center"><span class="brand-mark" style="background:#0B2440;color:#fff;border-radius:10px;width:40px;height:40px;display:grid;place-items:center">${ICON.bolt}</span><div><b>MIMOUNI INDUSTRIEL ÉLECTRICITÉ</b><br><span class="muted small">Fiche transmise en lecture seule</span></div></div>
+      <div class="card section"><div class="head"><div><h1 style="margin-bottom:.2rem">${esc(p.title || d.label)}</h1><p class="muted small" style="margin:0">${esc(d.resource)} · référence ${esc(p.reference || '')}</p></div><span class="pill">Lecture seule</span></div>
+      ${d.recipient ? `<p class="small">Destinataire : <b>${esc(d.recipient)}</b></p>` : ''}
+      ${d.note ? `<div class="notice small">${esc(d.note)}</div>` : ''}
+      <div class="table-wrap"><table><tbody>${fields}</tbody></table></div>${link}</div>
+      ${tasks}
+      <div class="card section"><p class="muted small" style="margin:0">Lien créé le ${esc(fmtDT(d.createdAt))}, valable jusqu'au ${esc(fmtD(d.expiresAt))} · ${d.uses || 0} ouverture(s) sur ${d.maxUses || '∞'}. Aucune donnée personnelle sensible ni montant n'est transmis. Ce lien peut être révoqué à tout moment par son créateur.</p></div>`);
+    document.title = (p.title || 'Fiche partagée') + ' — MIMOUNI';
+  } catch (e) {
+    shell(`<div class="card section"><h1>Lien indisponible</h1><p>${esc(e.message)}</p><p class="muted small">Si le lien a expiré, demandez-en un nouveau à votre interlocuteur.</p></div>`);
+  }
+  return true;
+}
+
+function initAI() {
+  if (document.getElementById('ai-btn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'ai-btn';
+  btn.innerHTML = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8M8 14h5"/></svg>`;
+  btn.title = 'Assistant Grok';
+  btn.style.cssText = 'position:fixed;bottom:1.5rem;right:1.5rem;width:56px;height:56px;border-radius:50%;background:#2563EB;color:#fff;border:none;font-size:1.6rem;box-shadow:0 4px 16px rgba(37,99,235,0.35);z-index:90;cursor:pointer;';
+  document.body.appendChild(btn);
+  btn.onclick = openAI;
+  loadAIHistory();
+}
+let aiHistory = [];
+function loadAIHistory() {
+  try { aiHistory = JSON.parse(localStorage.getItem('mimouni_ai') || '[]'); } catch { aiHistory = []; }
+}
+function saveAIHistory() { localStorage.setItem('mimouni_ai', JSON.stringify(aiHistory.slice(-40))); }
+function openAI() {
+  if (document.querySelector('.ai-panel')) return;
+  const panel = document.createElement('div');
+  panel.className = 'ai-panel';
+  panel.style.cssText = 'position:fixed;bottom:5.2rem;right:1rem;width:min(370px,calc(100vw - 1.5rem));height:min(540px,76vh);background:#FFFFFF;border-radius:18px;box-shadow:0 24px 60px -20px rgba(8,24,49,.45);z-index:91;display:flex;flex-direction:column;overflow:hidden;border:1px solid #E4EAF3;';
+  panel.innerHTML = `
+    <div style="background:linear-gradient(135deg,#0B2440,#1D4ED8);color:#fff;padding:0.8rem 1rem;display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;font-size:0.95rem;letter-spacing:-.01em">Assistant MIMOUNI</span><button id="ai-close" style="background:none;border:none;color:#CBD5E1;font-size:1.3rem;cursor:pointer;line-height:1">×</button></div>
+    <div id="ai-msgs" style="flex:1;overflow-y:auto;padding:0.75rem;background:#F9FAFB"></div>
+    <div style="padding:0.5rem;border-top:1px solid #E5E7EB;display:flex;gap:0.35rem;align-items:center;background:#fff">
+      <button id="ai-mic" title="Parler" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg></button>
+      <input type="file" id="ai-photo" accept="image/*" capture="environment" style="display:none">
+      <button id="ai-cam" title="Photo" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <input id="ai-input" placeholder="Écrivez votre message…" style="flex:1;padding:0.45rem 0.6rem;border:1px solid #D1D5DB;border-radius:8px;font-size:16px;min-width:0;outline:none">
+      <button id="ai-send" style="background:#2563EB;color:#fff;border:none;border-radius:8px;padding:0.45rem 0.7rem;font-size:0.82rem;font-weight:500;cursor:pointer;flex-shrink:0">Envoyer</button>
+    </div>`;
+  document.body.appendChild(panel);
+  document.getElementById('ai-close').onclick = () => panel.remove();
+  const send = (text) => {
+    const q = (text || document.getElementById('ai-input').value).trim(); if (!q) return;
+    document.getElementById('ai-input').value = '';
+    addMsg(q, true);
+    aiHistory.push({ role: 'user', text: q });
+    setTimeout(async () => {
+      const reply = await aiReply(q);
+      const actionMatch = reply.match(/ACTION:\s*(\{.*\})/s);
+      let display = reply.replace(/ACTION:\s*\{.*\}/s, '').trim();
+      addMsg(display || reply, false);
+      if (actionMatch) {
+        try {
+          const action = JSON.parse(actionMatch[1]);
+          const ok = confirm(`Confirmer l'action : ${JSON.stringify(action)} ?`);
+          if (ok) {
+            let result = 'Action non reconnue';
+            if (action.type === 'create_tech') {
+              const r = await api('POST', 'technicians', { firstName: action.firstName, lastName: action.lastName, position: action.position || 'Technicien', active: true });
+              result = 'Technicien créé : ' + r.id;
+            } else if (action.type === 'delete_tech') {
+              await api('DELETE', 'technicians/' + action.id);
+              result = 'Technicien supprimé';
+            } else if (action.type === 'create_chantier') {
+              const r = await api('POST', 'chantiers', { name: action.name, client: action.client || '', status: 'En préparation' });
+              result = 'Chantier créé : ' + r.id;
+            } else if (action.type === 'delete_chantier') {
+              await api('DELETE', 'chantiers/' + action.id);
+              result = 'Chantier supprimé';
+            }
+            addMsg('✅ ' + result, false);
+            await loadData(); render();
+          } else {
+            addMsg('Action annulée.', false);
+          }
+        } catch (e) { addMsg('Erreur action : ' + e.message, false); }
+      }
+      aiHistory.push({ role: 'assistant', text: display || reply });
+      saveAIHistory();
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(display || reply);
+        u.lang = 'fr-FR';
+        speechSynthesis.speak(u);
+      }
+    }, 300);
+  };
+  document.getElementById('ai-send').onclick = () => send();
+  document.getElementById('ai-input').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+  document.getElementById('ai-mic').onclick = () => {
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) { alert('Reconnaissance vocale non supportée sur ce navigateur.'); return; }
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new Rec();
+    rec.lang = 'fr-FR';
+    rec.onresult = (e) => send(e.results[0][0].transcript);
+    rec.start();
+  };
+  document.getElementById('ai-cam').onclick = () => document.getElementById('ai-photo').click();
+  document.getElementById('ai-photo').onchange = (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    addMsg('📷 Photo envoyée', true);
+    setTimeout(() => addMsg('J’ai bien reçu la photo. Pour l’instant je peux analyser les données textuelles de l’application. Dites-moi ce que vous voulez que je fasse avec cette image.', false), 400);
+  };
+  aiHistory.forEach(m => addMsg(m.text, m.role === 'user'));
+  if (!aiHistory.length) addMsg('Comment puis-je vous aider aujourd’hui ?', false);
+}
+function addMsg(text, me) {
+  const box = document.getElementById('ai-msgs');
+  if (!box) return;
+  const div = document.createElement('div');
+  div.style.cssText = `margin:0.25rem 0;padding:0.45rem 0.65rem;border-radius:12px;max-width:82%;white-space:pre-wrap;font-size:0.87rem;line-height:1.35;${me ? 'background:#2563EB;color:#fff;margin-left:auto' : 'background:#fff;color:#1F2937;border:1px solid #E5E7EB'}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+async function aiReply(q) {
+  const d = D();
+  const context = `Données actuelles : ${d.technicians.length} techniciens, ${d.chantiers.length} chantiers (${d.chantiers.filter(c => c.status === 'En cours').length} en cours), ${d.absences.length} absences.
+Techniciens : ${d.technicians.slice(0, 10).map(t => t.id + ':' + t.firstName + ' ' + t.lastName).join(', ')}
+Chantiers : ${d.chantiers.slice(0, 8).map(c => c.id + ':' + c.name).join(', ')}`;
+  try {
+    const r = await fetch('/api/groq', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [
+        { role: 'system', content: `Tu es l'assistant MIMOUNI INDUSTRIEL ÉLECTRICITÉ. Tu peux lire et proposer des modifications.
+Pour proposer une action, termine ta réponse par une ligne exacte :
+ACTION: {type, ...params}
+Types possibles :
+- {type:"create_tech", firstName, lastName, position}
+- {type:"delete_tech", id}
+- {type:"create_chantier", name, client}
+- {type:"delete_chantier", id}
+Sinon, réponds normalement en français.
+${context}` },
+        { role: 'user', content: q }
+      ] })
+    });
+    if (r.ok) {
+      const data = await r.json();
+      const content = data.choices?.[0]?.message?.content;
+      if (content) return content.trim();
+      return 'Réponse reçue mais vide. Détail : ' + JSON.stringify(data).slice(0, 200);
+    } else {
+      return 'Erreur API (' + r.status + ')';
+    }
+  } catch (e) {}
+  const low = q.toLowerCase();
+  if (low.includes('technicien') || low.includes('employé')) return `Vous avez ${d.technicians.length} techniciens.`;
+  if (low.includes('chantier')) return `Il y a ${d.chantiers.length} chantier(s).`;
+  return 'Je peux vous aider sur les techniciens, chantiers et absences.';
+}
+
+// ---------------- Étiquettes QR (génération et impression en lot) ----------------
+const ETQ_FORMATS = {
+  '24': { label: 'Planche A4 — 24 étiquettes (3 × 8)', cols: 3, rows: 8 },
+  '12': { label: 'Planche A4 — 12 étiquettes (2 × 6)', cols: 2, rows: 6 },
+  '6': { label: 'Planche A4 — 6 étiquettes (2 × 3)', cols: 2, rows: 3 },
+  '1': { label: 'Étiquette seule (50 × 30 mm)', cols: 1, rows: 1 },
+};
+ROUTES.etiquettes = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La génération des étiquettes QR est réservée à l\'administrateur.</p></div>'; return; }
+  const all = (DF().equipment || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const q = (PL.etqQ || '').toLowerCase();
+  const fs = PL.etqSite || '';
+  const list = all.filter((e) => (!q || (e.name + ' ' + e.id + ' ' + (e.type || '')).toLowerCase().includes(q)) && (!fs || (e.siteId || siteOfChantier(e.chantierId)) === fs));
+  const sel = new Set((PL.etqSel || []).filter((id) => all.some((e) => e.id === id))); PL.etqSel = [...sel];
+  const disabled = all.filter((e) => e.qrDisabled).length;
+  const printed = all.filter((e) => e.labelPrints).length;
+  v.innerHTML = `<div class="head"><div><h1>Étiquettes QR <span class="muted small">(${all.length} équipements)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Chaque étiquette porte un lien permanent vers la fiche. Sélectionnez les équipements, choisissez la planche, imprimez ou enregistrez le QR en image.</p></div>
+    <div class="row"><button class="btn" id="etq-verify">${ICON.shield} Vérifier le format des liens</button><button class="btn primary" id="etq-print">${ICON.doc} Imprimer la sélection</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(all.length, 'Étiquettes disponibles', '', '', { icon: 'box', sub: `${new Set(all.map((e) => e.siteId || siteOfChantier(e.chantierId))).size} site(s)` })}
+    ${kpi(sel.size, 'Sélection', sel.size ? 'ok' : '', '', { icon: 'check', sub: 'Étiquettes à imprimer' })}
+    ${kpi(printed, 'Déjà imprimées', '', '', { icon: 'doc', sub: `${all.reduce((n, e) => n + (e.labelPrints || 0), 0)} impressions` })}
+    ${kpi(disabled, 'QR désactivés', disabled ? 'red' : 'ok', '', { icon: 'alert', sub: 'Étiquettes à remplacer' })}
+  </div>
+  <div class="card section">
+    <div class="toolbar">
+      <input class="inp" id="etq-q" placeholder="Rechercher un équipement…" value="${esc(PL.etqQ || '')}">
+      <select class="inp" id="etq-site" aria-label="Filtrer par site"><option value="">Tous les sites</option>${sitesList().map((s) => `<option value="${esc(s.id)}" ${fs === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <select class="inp" id="etq-format" aria-label="Format d'impression">${Object.entries(ETQ_FORMATS).map(([k, f]) => `<option value="${k}" ${(PL.etqFormat || '24') === k ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>
+      <button class="btn sm" id="etq-all">Tout sélectionner</button>
+      <button class="btn sm" id="etq-none">Vider</button>
+    </div>
+    <div class="table-wrap"><table data-sort><thead><tr><th data-nosort></th><th>Code</th><th>Désignation</th><th>Site</th><th>État QR</th><th>Impressions</th><th data-nosort></th></tr></thead><tbody>
+    ${list.map((e) => `<tr><td><input type="checkbox" data-etq-pick="${esc(e.id)}" ${sel.has(e.id) ? 'checked' : ''} aria-label="Sélectionner ${esc(e.id)}"></td>
+      <td><b>${esc(e.id)}</b></td><td>${esc(e.name)}${demoTag(e)}</td><td>${sitePill(e.siteId || siteOfChantier(e.chantierId)) || '–'}</td>
+      <td>${e.qrDisabled ? '<span class="pill red">Désactivé</span>' : '<span class="pill green">Actif</span>'}</td>
+      <td class="small">${e.labelPrints ? e.labelPrints : '–'}${e.lastLabelAt ? `<br><span class="muted small">${esc(fmtD(e.lastLabelAt))}</span>` : ''}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-etq-one="${esc(e.id)}">Aperçu</button><button class="btn sm" data-etq-png="${esc(e.id)}">PNG</button><button class="btn sm" data-etq-link="${esc(e.id)}">Lien</button></div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">Aucun équipement ne correspond au filtre.</td></tr>`}
+    </tbody></table></div>
+    <p class="muted small" style="margin:.7rem 0 0">${list.length} étiquette(s) affichée(s) · l'impression en lot est enregistrée dans le journal, étiquette par étiquette.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Aperçu</h2><div id="etq-preview" style="padding:1rem 0"></div></div>`;
+  const saveSel = () => { PL.etqSel = [...sel]; };
+  $$('[data-etq-pick]', v).forEach((c) => (c.onchange = () => {
+    if (c.checked) sel.add(c.dataset.etqPick); else sel.delete(c.dataset.etqPick);
+    saveSel(); render();
+  }));
+  const qi = $('#etq-q', v); if (qi) qi.oninput = (ev) => { PL.etqQ = ev.target.value; clearTimeout(PL.etqT); PL.etqT = setTimeout(() => render().then(() => { const i = $('#etq-q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }), 300); };
+  const si = $('#etq-site', v); if (si) si.onchange = () => { PL.etqSite = si.value; render(); };
+  const fi = $('#etq-format', v); if (fi) fi.onchange = () => { PL.etqFormat = fi.value; };
+  $('#etq-all', v).onclick = () => { list.forEach((e) => sel.add(e.id)); saveSel(); render(); };
+  $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
+  $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+  }));
+  $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
+    if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
+    try {
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const url = qr.createDataURL(12, 4);
+      const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
+      toast('QR enregistré : ' + e.id);
+    } catch (err) { toast('Génération impossible : ' + err.message); }
+  }));
+  $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
+    const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
+    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+  }));
+  $('#etq-verify', v).onclick = async () => {
+    const bad = [];
+    for (const e of all) {
+      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
+      if (id !== expected) bad.push(e.id);
+    }
+    const dead = all.filter((e) => e.qrDisabled);
+    toast(`Contrôle du format : ${all.length - bad.length} lien(s) au format attendu, ${bad.length} anomalie(s) de format, ${dead.length} QR désactivé(s).`, 8000);
+    if (bad.length) modal(`<h2>Liens non conformes</h2><p class="small">Ces étiquettes doivent être réimprimées :</p><ul>${bad.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
+  };
+  $('#etq-print', v).onclick = async () => {
+    const chosen = list.filter((e) => sel.has(e.id));
+    if (!chosen.length) return toast('Sélectionnez au moins un équipement.');
+    const inactive = chosen.filter((e) => e.qrDisabled);
+    if (inactive.length) {
+      toast('Impression bloquée : ' + inactive.length + ' QR désactivé(s). Réactivez-les ou retirez-les de la sélection.');
+      $('#etq-preview', v).innerHTML = '<div class="notice"><b>Étiquettes non imprimées :</b> ' + inactive.map((e) => esc(e.id)).join(', ') + '</div>';
+      return;
+    }
+    const fmt = PL.etqFormat || '24';
+    if (fmt === '1' && chosen.length === 1) return printLabel(chosen[0]);
+    printSheet(chosen, ETQ_FORMATS[fmt]);
+    try {
+      await api('POST', 'equipment/labels', { ids: chosen.map((e) => e.id), format: fmt });
+      await loadData();
+      toast(`${chosen.length} étiquette(s) imprimée(s) et enregistrée(s) dans le journal`, 6000);
+    } catch (err) { toast('Impression faite, enregistrement impossible : ' + err.message, 7000); }
+  };
+  sortableTables(v);
+};
+
+// Impression d'une planche : iframe isolée, pour ne pas dépendre des styles de l'écran.
+function printSheet(equips, fmt) {
+  const per = fmt.cols * fmt.rows;
+  const sheets = [];
+  for (let i = 0; i < equips.length; i += per) sheets.push(equips.slice(i, i + per));
+  const single = fmt.cols === 1 && fmt.rows === 1;
+  const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
+  const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
+        <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
+        <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
+        <div style="font-size:8pt;font-weight:900;font-family:'Courier New',monospace">${esc(e.id)}</div>
+      </div></div>`).join('')}</div>`).join('');
+  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquettes QR MIMOUNI</title><style>
+    @page{size:${single ? '50mm 30mm' : 'A4'};margin:${single ? '0' : '6mm'}}
+    body{margin:0;font-family:system-ui,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .sheet{break-after:page}
+    svg{width:100%;height:100%;display:block}
+  </style></head><body>${body}</body></html>`;
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(f);
+  f.onload = () => {
+    try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('Impression bloquée par le navigateur : ' + e.message); }
+    setTimeout(() => f.remove(), 60000);
+  };
+  f.srcdoc = html;
+}
+
+// ---------------- Preuves et traçabilité ----------------
+const PREUVE_ENTITIES = [['', 'Tous les objets'], ['équipement', 'Équipements'], ['chantier', 'Chantiers'], ['document', 'Documents'], ['courrier', 'Courriers'], ['maintenance', 'Maintenances'], ['technicien', 'Techniciens'], ['pointage', 'Pointages'], ['absence', 'Absences'], ['signalement', 'Signalements'], ['partage', 'Liens de délégation'], ['preuve', 'Preuves'], ['sauvegarde', 'Sauvegardes'], ['notification', 'Notifications'], ['rgpd', 'RGPD']];
+ROUTES.preuves = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La vérification des preuves est réservée à l\'administrateur.</p></div>'; return; }
+  let s = null;
+  try { s = await api('GET', 'preuves'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const from = PL.prFrom || todayISO().slice(0, 4) + '-01-01';
+  const to = PL.prTo || todayISO();
+  const entity = PL.prEntity || '';
+  const actor = PL.prActor || '';
+  v.innerHTML = `<div class="head"><div><h1>Preuves et traçabilité</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Le journal est chaîné : chaque entrée porte l'empreinte de son contenu et la référence de la précédente. Une modification ou une suppression casse la chaîne et devient visible ici.</p></div>
+    <div class="row"><button class="btn" id="pr-verify">${ICON.shield} Vérifier l'intégrité</button><button class="btn primary" id="pr-pack">${ICON.doc} Constituer un paquet de preuve</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(s.entries, 'Entrées du journal', '', '', { icon: 'list', sub: s.legacy ? s.legacy + ' antérieure(s) à la chaîne' : 'Toutes chaînées' })}
+    ${kpi(s.intact ? 'Intègre' : s.anomalies.length + ' anomalie(s)', 'État de la chaîne', s.intact ? 'ok' : 'red', '', { icon: s.intact ? 'check' : 'alert', sub: s.intact ? (s.ruptures.length ? s.ruptures.length + ' rupture(s) de maillon' : 'Aucune altération détectée') : 'Contenu altéré : à analyser' })}
+    ${kpi(s.firstAt ? fmtD(s.firstAt) : '–', 'Première entrée', '', '', { icon: 'clock', sub: s.lastAt ? 'Dernière : ' + fmtD(s.lastAt) : '' })}
+    ${kpi(s.byWho.length, 'Acteurs tracés', '', '', { icon: 'users', sub: s.byWho[0] ? s.byWho[0].key + ' : ' + s.byWho[0].count : '–' })}
+  </div>
+  ${(s.anomalies.length || s.ruptures.length) ? `<div class="card section" style="border-left:4px solid #E11D48"><h2>${ICON.alert} Points à analyser</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>Action</th><th>Nature</th><th>Entrée</th></tr></thead><tbody>${[...s.anomalies, ...s.ruptures].slice(0, 25).map((a) => `<tr><td class="small">${esc(fmtDT(a.at))}</td><td>${esc(a.action || '–')}</td><td><span class="pill ${a.type === 'empreinte' ? 'red' : 'orange'}">${a.type === 'empreinte' ? 'contenu altéré' : 'maillon rompu'}</span></td><td class="small">${esc(a.key)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted small">Un contenu altéré est grave : comparer avec la sauvegarde correspondante. Un maillon rompu peut venir d'une entrée antérieure au chaînage, d'une restauration de sauvegarde ou de deux écritures simultanées entre deux instances serveur. Dans ce dernier cas, aucune donnée n'est perdue : l'entrée reste lisible et son empreinte est valide.</p></div>` : ''}
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.list} Dernières actions</h2>
+      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Acteur</th><th>Action</th><th>Objet</th><th>Détail</th></tr></thead><tbody>
+      ${(s.last || []).map((e) => `<tr><td class="small">${esc(fmtDT(e.at))}</td><td class="small">${esc(e.who || '–')}</td><td class="small">${esc(e.action || '–')}</td><td class="small">${esc(e.entity || '')}${e.id ? ' · ' + esc(e.id) : ''}</td><td class="small">${esc(e.detail || '–')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Journal vide.</td></tr>'}
+      </tbody></table></div>
+    </div>
+    <div class="card"><h2>${ICON.user} Répartition</h2>
+      <h3 style="font-size:.9rem;margin:.4rem 0">Par acteur</h3>
+      <div class="list">${s.byWho.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+      <h3 style="font-size:.9rem;margin:.9rem 0 .4rem">Par objet</h3>
+      <div class="list">${s.byEntity.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+    </div>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Périmètre du paquet de preuve</h2>
+    <div class="toolbar"><label class="f" style="margin:0">Du<input class="inp" type="date" id="pr-from" value="${esc(from)}"></label>
+      <label class="f" style="margin:0">Au<input class="inp" type="date" id="pr-to" value="${esc(to)}"></label>
+      <select class="inp" id="pr-entity" aria-label="Objet">${PREUVE_ENTITIES.map(([k, l]) => `<option value="${esc(k)}" ${entity === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="pr-actor" placeholder="Acteur (identifiant)" value="${esc(actor)}"></div>
+    <p class="muted small">Le paquet contient les entrées de la période, l'état de la chaîne et l'identité de son auteur. Il est lui-même inscrit au journal.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Trace d'une fiche</h2>
+    <div class="toolbar"><select class="inp" id="tr-type">${PREUVE_ENTITIES.filter(([k]) => k && k !== 'preuve' && k !== 'sauvegarde' && k !== 'notification').map(([k, l]) => `<option value="${esc(k)}" ${k === 'équipement' ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="tr-id" placeholder="Identifiant exact (ex. EQ-AB12CD, DOC-123456)" style="flex:1">
+      <button class="btn dark" id="tr-go">Afficher la trace</button></div>
+    <div id="tr-out"></div>
+  </div>`;
+  const bindPr = (id, key) => { const el = $('#' + id, v); if (el) el.onchange = () => { PL[key] = el.value; render(); }; };
+  bindPr('pr-from', 'prFrom'); bindPr('pr-to', 'prTo'); bindPr('pr-entity', 'prEntity');
+  const ac = $('#pr-actor', v); if (ac) ac.onchange = () => { PL.prActor = ac.value; };
+  $('#pr-verify', v).onclick = async () => {
+    const btn = $('#pr-verify', v); btn.disabled = true;
+    try { const r = await api('GET', 'preuves/verify');
+      toast(r.intact ? `Contenus intègres : ${r.checked} entrées vérifiées${r.legacy ? ', ' + r.legacy + ' antérieure(s) au chaînage' : ''}${r.ruptures.length ? ', ' + r.ruptures.length + ' maillon(s) rompu(s)' : ''}.` : `${r.anomalies.length} contenu(s) altéré(s) : à analyser sans délai.`, 9000);
+      render();
+    } catch (err) { toast(err.message || 'Vérification impossible'); btn.disabled = false; }
+  };
+  $('#pr-pack', v).onclick = async () => {
+    if (from && to && from > to) return toast('La date de début doit précéder la date de fin.');
+    const btn = $('#pr-pack', v); btn.disabled = true;
+    try {
+    const qs = new URLSearchParams({ from, to });
+    if (entity) qs.set('entity', entity);
+    if (actor) qs.set('actor', actor);
+    const bundle = await api('GET', 'preuves/export?' + qs.toString());
+    download(`paquet-preuves-${todayISO()}.json`, new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+    const rows = [['Date', 'Acteur', 'Rôle', 'Action', 'Objet', 'Identifiant', 'Détail', 'Empreinte']];
+    bundle.entries.forEach((e) => rows.push([e.at, e.who, e.role, e.action, e.entity, e.id, e.detail, (e.hash || '').slice(0, 16)]));
+    download(`paquet-preuves-${todayISO()}.csv`, new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast(`${bundle.entries.length} entrée(s) exportée(s), contenus ${bundle.verification.intact ? 'intègres' : 'altérés'}`, 8000);
+    await preuvePDF(bundle);
+    } catch (err) { toast(err.message || 'Création du paquet impossible'); } finally { btn.disabled = false; }
+  };
+  $('#tr-go', v).onclick = async () => {
+    const type = $('#tr-type', v).value; const id = $('#tr-id', v).value.trim();
+    if (!id) return toast('Saisissez un identifiant.');
+    const out = $('#tr-out', v); out.innerHTML = '<p class="muted small">Recherche…</p>';
+    try {
+      const r = await api('GET', 'preuves/trace/' + encodeURIComponent(type) + '/' + encodeURIComponent(id));
+      out.innerHTML = r.entries.length ? `<p class="muted small">${r.entries.length} action(s) sur ${esc(type)} ${esc(id)}</p><div class="list">${r.entries.slice().reverse().map((e) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(e.action)}</b><br><span class="muted small">${esc(fmtDT(e.at))} · ${esc(e.who || '–')}${e.detail ? ' · ' + esc(e.detail) : ''}</span></span><span class="pill">${esc((e.hash || '').slice(0, 8) || 'hors chaîne')}</span></div>`).join('')}</div>` : `<div class="empty">Aucune action trouvée pour cet identifiant.</div>`;
+    } catch (err) { out.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+  };
+};
+async function preuvePDF(bundle) {
+  try {
+    await loadScript('/vendor/jspdf.umd.min.js');
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, M = 15; let y = 0;
+    doc.setFillColor(17, 17, 17); doc.rect(0, 0, W, 24, 'F');
+    doc.setFillColor(200, 16, 46); doc.rect(0, 24, W, 2, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
+    doc.text('MIMOUNI INDUSTRIEL ÉLECTRICITÉ', M, 12);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('Attestation de traçabilité', M, 18.5);
+    doc.setTextColor(17, 17, 17); y = 34;
+    doc.setFontSize(10);
+    doc.text('Paquet de preuve établi le ' + new Date().toLocaleString('fr-FR'), M, y); y += 7;
+    doc.text('Période : ' + (bundle.criteria.from || 'origine') + ' au ' + (bundle.criteria.to || 'aujourd\'hui'), M, y); y += 7;
+    doc.text('Objet : ' + (bundle.criteria.entity || 'tous les objets') + ' · Acteur : ' + (bundle.criteria.actor || 'tous'), M, y); y += 10;
+    doc.setFont('helvetica', 'bold');
+    doc.text(bundle.verification.intact ? 'Chaîne d\'intégrité : INTÈGRE' : 'Chaîne d\'intégrité : ANOMALIES DÉTECTÉES', M, y); y += 7;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    doc.text(bundle.verification.checked + ' entrées vérifiées, ' + bundle.verification.legacy + ' antérieure(s) au chaînage, ' + bundle.verification.anomalies.length + ' anomalie(s).', M, y); y += 10;
+    doc.text('Extrait des dernières entrées :', M, y); y += 6;
+    doc.setFontSize(8);
+    bundle.entries.slice(-28).forEach((e) => {
+      if (y > 275) { doc.addPage(); y = 20; }
+      doc.text(String(e.at || '').slice(0, 16) + '  ' + String(e.who || '').slice(0, 18) + '  ' + String(e.action || '').slice(0, 46), M, y); y += 5;
+    });
+    if (y > 250) { doc.addPage(); y = 20; }
+    doc.setFontSize(8); doc.setTextColor(90, 90, 90);
+    doc.text('Document généré automatiquement à partir du journal chaîné. Il ne remplace pas une preuve judiciaire contradictoire.', M, 285);
+    doc.save(`attestation-tracabilite-${todayISO()}.pdf`);
+  } catch (e) { toast('PDF non généré : ' + e.message); }
+}
+[data-rj-send]', v).forEach((b) => (b.onclick = async () => {
+    const x = find(b.dataset.rjSend); if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    b.disabled = true;
+    try { await resend(x, x.body); }
+    catch (e) { await alertBox(e.message, 'Toujours refusé'); render(); }
+    finally { if (b.isConnected) b.disabled = false; }
+  }));
+  $('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
+    if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) {
+      b.disabled = true;
+      try { await rejectedRemove(b.dataset.rjDrop); render(); }
+      catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
+    }
+  }));
+  $('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+    const x = find(b.dataset.rjFix);
+    if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
+    if (x.kind === 'pointage') return sheetForm(x.body, { clientId: x.body.clientId, onDone: async () => { await rejectedRemove(x.qid); render(); } });
+    const skip = ['clientId', 'offline', 'photos', 'baseUpdatedAt', 'clientAt', 'lines', 'correctsId'];
+    const keys = Object.keys(x.body).filter((k) => !skip.includes(k) && ['string', 'number'].includes(typeof x.body[k]));
+    formModal({ title: 'Corriger : ' + x.label, intro: `<p class="err small">Motif du refus : ${esc(x.error)}</p>`, submitLabel: 'Renvoyer', fields: keys.map((k) => ({ name: k, label: k, value: x.body[k], type: typeof x.body[k] === 'number' ? 'number' : 'text' })),
+      onSubmit: async (vals) => { const body = { ...x.body }; keys.forEach((k) => { body[k] = typeof x.body[k] === 'number' ? Number(vals[k]) : vals[k]; }); await resend(x, body); render(); } });
+  }));
+};
+
+ROUTES.profil = async (v) => {
+  v.innerHTML = `<div class="head"><h1>Mon profil</h1></div><div class="card"><table><tr><th>Nom</th><td>${esc(S.me.name)}</td></tr><tr><th>Identifiant</th><td>${esc(S.me.login)}</td></tr><tr><th>Rôle</th><td>${esc(ROLE_LABEL[S.me.role])}</td></tr><tr><th>Version</th><td>${APP_VERSION}</td></tr></table>
+  <div class="row" style="margin-top:.8rem"><button class="btn" id="pw">Changer mon mot de passe</button><button class="btn" id="out">Se déconnecter</button></div></div>`;
+  $('#pw', v).onclick = () => formModal({ title: 'Changer mon mot de passe', fields: [{ name: 'current', label: 'Mot de passe actuel', type: 'password', required: true, autocomplete: 'current-password' }, { name: 'next', label: 'Nouveau mot de passe (10 caractères min.)', type: 'password', required: true, autocomplete: 'new-password' }], onSubmit: async (vals) => { const r = await api('POST', 'me/password', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); toast('Mot de passe changé'); } });
+  $('#out', v).onclick = () => logout();
+  const mfaBox = document.createElement('div'); mfaBox.className = 'card section';
+  mfaBox.innerHTML = `<h2>${ICON.shield} Double authentification</h2><p class="muted small">${S.me.mfa ? 'Active : un code à 6 chiffres est demandé à chaque connexion.' : 'Non active. Recommandé pour les comptes administrateur et chef d\'équipe.'}</p><button class="btn ${S.me.mfa ? '' : 'primary'}" id="mfa-btn">${S.me.mfa ? 'Désactiver' : 'Activer'}</button>`;
+  v.appendChild(mfaBox);
+  $('#mfa-btn', v).onclick = async () => {
+    try {
+      if (S.me.mfa) return formModal({ title: 'Désactiver la double authentification', fields: [{ name: 'password', label: 'Mot de passe', type: 'password', required: true }, { name: 'code', label: 'Code actuel (6 chiffres)', required: true }], onSubmit: async (vals) => { const r = await api('POST', 'me/mfa/disable', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); S.me.mfa = false; toast('Double authentification désactivée'); render(); } });
+      const r = await api('POST', 'me/mfa/setup');
+      modal(`<h2>Activer la double authentification</h2><p class="small">Scannez ce QR code avec une application d'authentification (Google Authenticator, Microsoft Authenticator, Aegis…), ou saisissez la clé : <b>${esc(r.secret)}</b></p><div style="max-width:220px;margin:auto">${qrSVG(r.uri, 4)}</div><form id="mfa-form"><label class="f">Code à 6 chiffres<input name="code" inputmode="numeric" maxlength="6" required></label><p class="err" data-err></p><div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Activer</button></div></form>`, (root, close) => { $('#mfa-form', root).onsubmit = async (e) => { e.preventDefault(); try { await api('POST', 'me/mfa/enable', { code: e.target.code.value.trim() }); S.me.mfa = true; toast('Double authentification activée'); close(); render(); } catch (er) { $('[data-err]', root).textContent = er.message; } }; });
+    } catch (e) { toast(e.message); }
+  };
+};
+ROUTES.plus = async (v) => {
+  const DESCR = { '#/pointage': 'Saisir et valider les heures', '#/materiel': 'Équipements et interventions', '#/techniciens': 'Fiches, habilitations, rôles', '#/absences': 'Congés, arrêts, disponibilité', '#/rapports': 'Synthèses et exports', '#/alertes': 'Habilitations et retards', '#/journal': "Historique des actions", '#/reglages': 'Entreprise, données, sauvegardes', '#/scanner': 'Identifier un équipement', '#/planning': 'Affectations de la semaine', '#/chantiers': 'Tous les chantiers', '#/vehicules': 'Flotte, affectations, contrôles', '#/habilitations': 'Matrice électrique et nucléaire', '#/temps': 'Heures par mois, site et chantier', '#/sites': 'Tous les sites et leurs indicateurs', '#/documents': 'Bibliothèque technique et sécurité', '#/courriers': 'Envois, réceptions et accusés', '#/maintenance': 'Maintenances, contrôles, signalements' };
+  const items = navItems().filter(([href]) => !['#/', '#/chantiers', '#/planning', '#/scanner'].includes(href));
+  v.innerHTML = `<div class="head"><h1>Plus</h1><span class="muted small">${esc(S.me.name)} · ${esc(ROLE_LABEL[S.me.role])}</span></div>
+  <div class="grid g2">
+    <div class="card"><h2>${ICON.menu} Toutes les sections</h2>
+      <div class="tiles" style="margin-top:.8rem">${items.map(([href, ic, lab]) => `<a href="${href}">${ICON[ic]}<span>${esc(lab)}</span>${DESCR[href] ? `<span class="muted small" style="font-weight:500">${esc(DESCR[href])}</span>` : ''}</a>`).join('')}</div>
+    </div>
+    <div class="card"><h2>${ICON.user} Mon compte</h2>
+      <div class="list" style="margin-top:.5rem">
+        <a class="item" href="#/profil" style="text-decoration:none;color:inherit"><span><b>${esc(S.me.name)}</b><br><span class="muted small">${esc(ROLE_LABEL[S.me.role])}</span></span><span class="pill">Profil</span></a>
+        <div class="item"><span><b>Version</b><br><span class="muted small">Application de gestion MIMOUNI</span></span></div>
+        <div class="item"><span><b>Connexion</b><br><span class="muted small" data-net-label>En ligne</span></span><span class="dot" data-net-dot></span></div>
+      </div>
+      <button class="btn bigbtn" id="plus-logout" style="margin-top:1rem">${ICON.logout} Se déconnecter</button>
+    </div>
+  </div>`;
+  const b = $('#plus-logout'); if (b) b.onclick = () => logout();
+  paintStatus();
+};
+
+// ---------------- RGPD et outils DPO ----------------
+const rgpdDate = (d) => (d ? fmtD(d) : '–');
+ROUTES.rgpd = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>Le registre RGPD est réservé à l\'administrateur / DPO.</p></div>'; return; }
+  let treatments = [], requests = [], settings = { dpo: {}, processors: [] };
+  try {
+    [treatments, requests, settings] = await Promise.all([
+      api('GET', 'rgpd/treatments'), api('GET', 'rgpd/requests'), api('GET', 'rgpd/settings'),
+    ]);
+  } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+
+  const today = todayISO();
+  const warnsOf = (t) => {
+    const w = [];
+    if (!t.reviewAt) w.push('Revue non planifiée');
+    else if (t.reviewAt < today) w.push('Revue en retard');
+    if (t.risk === 'Élevé' && !t.aipd) w.push('AIPD à réaliser');
+    if (/hors\s*ue|etats?-unis|usa|inde|chine/i.test(t.transfers || '')) w.push('Transfert hors UE');
+    if (!t.owner) w.push('Responsable non désigné');
+    return w;
+  };
+  const lateReq = (r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status) && r.dueAt && r.dueAt < today;
+  const openReq = requests.filter((r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status));
+  const warnList = treatments.map((t) => ({ t, w: warnsOf(t) })).filter((x) => x.w.length);
+  const dpo = settings.dpo || {};
+  const processors = settings.processors || [];
+
+  v.innerHTML = `<div class="head">
+    <div><h1>Registre RGPD &amp; outils DPO <span class="muted small">(${treatments.length} traitements · ${requests.length} demandes)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Registre des activités de traitement (article 30), demandes d'exercice de droits et suivi des sous-traitants. Registre interne : à faire valider par votre conseil juridique.</p></div>
+    <div class="row"><button class="btn" id="rgpd-export">${ICON.doc} Export du registre</button><button class="btn primary" id="rgpd-new">${ICON.plus} Nouveau traitement</button></div>
+  </div>
+  <div class="grid g4 section">
+    ${kpi(treatments.filter((t) => t.status === 'Actif').length, 'Traitements actifs', '', '', { icon: 'shield', sub: `${processors.length} sous-traitants déclarés` })}
+    ${kpi(warnList.length, 'Points de vigilance', warnList.length ? 'warn' : 'ok', '', { icon: 'alert', sub: 'Revues, AIPD, transferts' })}
+    ${kpi(openReq.length, 'Demandes en cours', openReq.length ? 'warn' : 'ok', '', { icon: 'users', sub: 'Délai de réponse : 1 mois' })}
+    ${kpi(openReq.filter(lateReq).length, 'Demandes en retard', openReq.some(lateReq) ? 'red' : 'ok', '', { icon: 'clock', sub: 'Échéance dépassée' })}
+  </div>
+
+  <div class="card section">
+    <div class="head"><h2>${ICON.shield} Registre des traitements</h2><span class="muted small">Un traitement est archivé, jamais supprimé.</span></div>
+    <div class="table-wrap"><table data-sort><thead><tr><th>Traitement</th><th>Base légale</th><th>Personnes</th><th>Conservation</th><th>Risque</th><th>Revue</th><th>Statut</th><th>Vigilance</th><th data-nosort></th></tr></thead><tbody>
+    ${treatments.map((t) => `<tr>
+      <td><b>${esc(t.name)}</b><br><span class="muted small">${esc(t.purpose).slice(0, 90)}</span></td>
+      <td class="small">${esc(t.base || '–')}</td>
+      <td class="small">${esc(t.subjects || '–')}</td>
+      <td class="small">${esc(t.retention || '–')}</td>
+      <td>${`<span class="pill ${t.risk === 'Élevé' ? 'red' : t.risk === 'Moyen' ? 'orange' : 'green'}">${esc(t.risk || 'Faible')}</span>`}</td>
+      <td class="small">${rgpdDate(t.reviewAt)}${t.reviewAt && t.reviewAt < today ? ' <span class="pill red">retard</span>' : ''}</td>
+      <td>${`<span class="pill ${t.status === 'Actif' ? 'green' : t.status === 'À réviser' ? 'orange' : ''}">${esc(t.status)}</span>`}</td>
+      <td class="small">${warnsOf(t).map((w) => `<span class="pill orange">${esc(w)}</span>`).join(' ') || '<span class="pill green">À jour</span>'}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-rgpd-edit="${esc(t.id)}">Ouvrir</button><button class="btn sm" data-rgpd-review="${esc(t.id)}">Revue</button></div></td>
+    </tr>`).join('') || `<tr><td colspan="9"><div class="empty">Aucun traitement au registre. Commencez par les plus évidents : paie, pointage, habilitations, dosage, vidéosurveillance.</div></td></tr>`}
+    </tbody></table></div>
+  </div>
+
+  <div class="grid g23 section">
+    <div class="card">
+      <div class="head"><h2>${ICON.users} Demandes d'exercice de droits</h2><button class="btn primary sm" id="rgpd-req-new">+ Enregistrer une demande</button></div>
+      <div class="table-wrap"><table data-sort><thead><tr><th>Reçue</th><th>Type</th><th>Personne</th><th>Échéance</th><th>Statut</th><th>Décision</th><th data-nosort></th></tr></thead><tbody>
+      ${requests.map((r) => `<tr>
+        <td class="small">${rgpdDate(r.receivedAt)}</td><td><b>${esc(r.type)}</b></td><td class="small">${esc(r.person)}${r.personRef ? `<br><span class="muted small">${esc(r.personRef)}</span>` : ''}</td>
+        <td class="small">${rgpdDate(r.dueAt)}${lateReq(r) ? ' <span class="pill red">en retard</span>' : (!['Traitée', 'Refusée', 'Clôturée'].includes(r.status) ? (r.dueAt ? ' <span class="pill orange">J-' + daysUntil(r.dueAt) + '</span>' : ' <span class="pill orange">Échéance à définir</span>') : '')}</td>
+        <td>${`<span class="pill ${['Traitée', 'Clôturée'].includes(r.status) ? 'green' : r.status === 'Refusée' ? 'red' : 'orange'}">${esc(r.status)}</span>`}</td>
+        <td class="small">${esc(r.decision || '–')}</td>
+        <td><button class="btn sm" data-rgpd-req="${esc(r.id)}">Traiter</button></td>
+      </tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucune demande enregistrée.</div></td></tr>`}
+      </tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>${ICON.user} Délégué à la protection des données</h2>
+      <table style="margin-top:.5rem"><tr><th>DPO</th><td>${dpo.name ? esc(dpo.name) : '<span class="muted">Non désigné</span>'}</td></tr>
+      <tr><th>Contact</th><td>${dpo.email ? esc(dpo.email) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Relais interne</th><td>${dpo.delegateName ? esc(dpo.delegateName) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Autorité de contrôle</th><td>${esc(dpo.supervisoryAuthority || 'CNIL')}</td></tr></table>
+      <button class="btn" id="rgpd-dpo" style="margin-top:.6rem">Modifier les coordonnées et sous-traitants</button>
+      <p class="muted small" style="margin-top:.6rem">Sous-traitants (article 28) : ${processors.length ? processors.map((p) => esc(p.name) + (p.country ? ' (' + esc(p.country) + ')' : '')).join(' · ') : '<span class="muted">aucun déclaré</span>'}</p>
+    </div>
+  </div>`;
+
+  const tOpen = (t) => formModal({
+    title: t ? 'Traitement : ' + t.name : 'Nouveau traitement',
+    intro: '<p class="muted small">Renseignez la finalité, la base légale, les données et la durée de conservation. Une AIPD est nécessaire pour les traitements à risque élevé.</p>',
+    fields: [
+      { name: 'name', label: 'Nom du traitement', required: true, value: t?.name, placeholder: 'Paie et gestion du personnel' },
+      { name: 'purpose', label: 'Finalité (pourquoi ces données ?)', type: 'textarea', required: true, value: t?.purpose },
+      { name: 'base', label: 'Base légale', type: 'select', options: ['Contrat de travail', 'Obligation légale', 'Intérêt légitime', 'Consentement', 'Mission d\'intérêt public', 'Exécution d\'un contrat'], value: t?.base || 'Obligation légale' },
+      { name: 'subjects', label: 'Personnes concernées', value: t?.subjects, placeholder: 'Salariés, intérimaires, sous-traitants' },
+      { name: 'categories', label: 'Catégories de données', type: 'textarea', value: t?.categories, placeholder: 'Identité, coordonnées, contrat, pointage, habilitations' },
+      { name: 'recipients', label: 'Destinataires internes / externes', value: t?.recipients },
+      { name: 'processors', label: 'Sous-traitants (noms)', value: t?.processors, placeholder: 'Hébergeur, cabinet comptable' },
+      { name: 'retention', label: 'Durée de conservation', required: true, value: t?.retention, placeholder: '5 ans après la fin du contrat' },
+      { name: 'security', label: 'Mesures de sécurité', type: 'textarea', value: t?.security, placeholder: 'Comptes nominatifs, droits par rôle, journalisation, sauvegardes, chiffrement en transit' },
+      { name: 'transfers', label: 'Transferts hors Union européenne', value: t?.transfers },
+      { name: 'risk', label: 'Niveau de risque', type: 'select', options: ['Faible', 'Moyen', 'Élevé'], value: t?.risk || 'Faible' },
+      { name: 'aipd', label: 'Analyse d\'impact (AIPD) réalisée', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: t?.aipd ? '1' : '0' },
+      { name: 'owner', label: 'Responsable du traitement / DPO', value: t?.owner },
+      { name: 'reviewAt', label: 'Prochaine revue', type: 'date', value: t?.reviewAt },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Actif', 'À réviser', 'Archivé'], value: t?.status || 'Actif' },
+    ],
+    submitLabel: t ? 'Enregistrer' : 'Créer le traitement',
+    onSubmit: async (vals) => {
+      if (t) await api('PUT', 'rgpd/treatments/' + t.id, vals);
+      else await api('POST', 'rgpd/treatments', vals);
+      toast(t ? 'Traitement mis à jour' : 'Traitement ajouté au registre');
+      await render();
+    },
+  });
+  const rOpen = (r) => formModal({
+    title: r ? 'Demande de ' + r.type + ' – ' + r.person : 'Enregistrer une demande de droits',
+    intro: '<p class="muted small">Toute demande doit être traitée dans un délai d\'un mois. La décision et sa justification sont conservées.</p>',
+    fields: [
+      { name: 'type', label: 'Type de demande', type: 'select', options: ['Accès', 'Rectification', 'Effacement', 'Limitation', 'Opposition', 'Portabilité'], value: r?.type || 'Accès' },
+      { name: 'person', label: 'Personne concernée (nom ou référence)', required: true, value: r?.person },
+      { name: 'personRef', label: 'Référence interne (identifiant, fiche)', value: r?.personRef },
+      { name: 'channel', label: 'Reçue par', type: 'select', options: ['Email', 'Courrier', 'Téléphone', 'Sur place', 'Formulaire'], value: r?.channel || 'Email' },
+      { name: 'receivedAt', label: 'Date de réception', type: 'date', value: r?.receivedAt || todayISO() },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Reçue', 'En cours', 'Traitée', 'Refusée', 'Clôturée'], value: r?.status || 'Reçue' },
+      { name: 'decision', label: 'Décision / réponse apportée', type: 'textarea', value: r?.decision },
+      { name: 'proof', label: 'Preuve (référence du courrier, capture, export)', value: r?.proof },
+      { name: 'notes', label: 'Notes internes', type: 'textarea', value: r?.notes },
+    ],
+    submitLabel: r ? 'Mettre à jour' : 'Enregistrer la demande',
+    onSubmit: async (vals) => {
+      if (r) await api('PUT', 'rgpd/requests/' + r.id, vals);
+      else await api('POST', 'rgpd/requests', vals);
+      toast(r ? 'Demande mise à jour' : 'Demande enregistrée');
+      await render();
+    },
+  });
+
+  const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
+  $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
+  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
+    b.disabled = true;
+    try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
+    catch (err) { toast(err.message || 'Revue impossible'); b.disabled = false; }
+  }));
+  const nq = $('#rgpd-req-new', v); if (nq) nq.onclick = () => rOpen(null);
+  $$('[data-rgpd-req]', v).forEach((b) => (b.onclick = () => { const r = requests.find((x) => x.id === b.dataset.rgpdReq); if (r) rOpen(r); }));
+  $('#rgpd-dpo', v).onclick = () => {
+    const box = document.createElement('div');
+    box.innerHTML = (processors.length ? processors : [{ name: '', purpose: '', country: '', guarantee: '' }]).map((p, i) => `<div class="proc" data-i="${i}" style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.5rem">
+      <input class="inp" data-p="name" placeholder="Nom du sous-traitant" value="${esc(p.name || '')}">
+      <input class="inp" data-p="purpose" placeholder="Prestation" value="${esc(p.purpose || '')}">
+      <input class="inp" data-p="country" placeholder="Pays d'hébergement" value="${esc(p.country || '')}">
+      <input class="inp" data-p="guarantee" placeholder="Garanties (contrat, clauses types)" value="${esc(p.guarantee || '')}">
+    </div>`).join('');
+    modal(`<h2>DPO et sous-traitants</h2><form id="dpo-form">
+      <label class="f">Nom du DPO<input name="name" value="${esc(dpo.name || '')}"></label>
+      <label class="f">Email du DPO<input name="email" type="email" value="${esc(dpo.email || '')}"></label>
+      <label class="f">Téléphone<input name="phone" value="${esc(dpo.phone || '')}"></label>
+      <label class="f">Adresse<input name="address" value="${esc(dpo.address || '')}"></label>
+      <label class="f">Relais interne (nom)<input name="delegateName" value="${esc(dpo.delegateName || '')}"></label>
+      <label class="f">Email du relais<input name="delegateEmail" type="email" value="${esc(dpo.delegateEmail || '')}"></label>
+      <label class="f">Autorité de contrôle<input name="supervisoryAuthority" value="${esc(dpo.supervisoryAuthority || 'CNIL')}"></label>
+      <label class="f">Lien vers le registre publié (facultatif)<input name="registryUrl" value="${esc(dpo.registryUrl || '')}"></label>
+      <div class="f"><b class="small">Sous-traitants (article 28)</b>${box.innerHTML}</div>
+      <p class="small muted">Un sous-traitant doit offrir des garanties suffisantes : contrat écrit, sécurité, confidentialité, assistance et restitution/suppression des données.</p>
+      <p class="err" data-err></p>
+      <div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
+    </form>`, (root, close) => {
+      $('#dpo-form', root).onsubmit = async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const dpoNext = {}; ['name', 'email', 'phone', 'address', 'delegateName', 'delegateEmail', 'supervisoryAuthority', 'registryUrl'].forEach((k) => { dpoNext[k] = f.elements[k].value.trim(); });
+        const list = $$('.proc', f).map((row) => { const o = {}; $$('[data-p]', row).forEach((i) => { o[i.dataset.p] = i.value.trim(); }); return o; }).filter((p) => p.name);
+        const submit = f.querySelector('[type=submit]'); if (submit) submit.disabled = true;
+        try { await api('PUT', 'rgpd/settings', { dpo: dpoNext, processors: list }); toast('Coordonnées DPO enregistrées'); close(); render(); }
+        catch (err) { $('[data-err]', root).textContent = err.message; if (submit) submit.disabled = false; }
+      };
+    });
+  };
+  $('#rgpd-export', v).onclick = async () => {
+    const btn = $('#rgpd-export', v); btn.disabled = true;
+    try {
+    const data = await api('GET', 'rgpd/export');
+    download('registre-rgpd-' + todayISO() + '.json', new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const rows = [['Traitement', 'Finalité', 'Base légale', 'Personnes', 'Données', 'Destinataires', 'Sous-traitants', 'Conservation', 'Sécurité', 'Transferts', 'Risque', 'AIPD', 'Responsable', 'Revue', 'Statut']];
+    treatments.forEach((t) => rows.push([t.name, t.purpose, t.base, t.subjects, t.categories, t.recipients, t.processors, t.retention, t.security, t.transfers, t.risk, t.aipd ? 'Oui' : 'Non', t.owner, t.reviewAt, t.status]));
+    download('registre-traitements-' + todayISO() + '.csv', new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast('Registre exporté (JSON et CSV)');
+    } catch (err) { toast(err.message || 'Export impossible'); } finally { btn.disabled = false; }
+  };
+  sortableTables(v);
+};
+
+// ---------------- Délégation d'accès par lien ----------------
+ROUTES.partages = async (v) => {
+  if (isTech()) { v.innerHTML = '<div class="card"><p>Les liens de délégation sont réservés à l\'encadrement.</p></div>'; return; }
+  let shares = [];
+  try { shares = await api('GET', 'shares'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const today = todayISO();
+  const state = (s) => s.revokedAt ? 'Révoqué' : (s.expiresAt && s.expiresAt < today ? 'Expiré' : (s.maxUses && s.uses >= s.maxUses ? 'Épuisé' : 'Actif'));
+  const active = shares.filter((s) => state(s) === 'Actif').length;
+  v.innerHTML = `<div class="head"><div><h1>Délégation d'accès par lien</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Un lien donne accès à une seule fiche, en lecture seule, avec une durée et un nombre d'ouvertures limités. Aucun compte n'est créé et le lien se révoque à tout moment.</p></div>
+    <button class="btn primary" id="share-new">${ICON.plus} Créer un lien</button></div>
+  <div class="grid g4 section">
+    ${kpi(shares.length, 'Liens créés', '', '', { icon: 'send', sub: 'Toutes périodes' })}
+    ${kpi(active, 'Liens actifs', active ? 'ok' : '', '', { icon: 'check', sub: 'Utilisables maintenant' })}
+    ${kpi(shares.reduce((n, s) => n + (s.uses || 0), 0), 'Ouvertures', '', '', { icon: 'activity', sub: 'Consultations par lien' })}
+    ${kpi(shares.filter((s) => s.revokedAt).length, 'Révoqués', '', '', { icon: 'shield', sub: 'Accès coupés' })}
+  </div>
+  <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Fiche</th><th>Destinataire</th><th>Créé le</th><th>Expire le</th><th>Ouvertures</th><th>État</th><th data-nosort></th></tr></thead><tbody>
+  ${shares.map((s) => `<tr><td><b>${esc(s.label)}</b><br><span class="muted small">${esc(s.resource)} · ${esc(s.resourceId)}</span></td>
+    <td class="small">${esc(s.recipient || '–')}${s.note ? `<br><span class="muted small">${esc(s.note)}</span>` : ''}</td>
+    <td class="small">${fmtDT(s.createdAt)}</td><td class="small">${rgpdDate(s.expiresAt)}</td>
+    <td class="small">${s.uses || 0} / ${s.maxUses || '∞'}</td>
+    <td>${`<span class="pill ${state(s) === 'Actif' ? 'green' : state(s) === 'Révoqué' ? 'red' : 'orange'}">${state(s)}</span>`}</td>
+    <td><div class="row" style="gap:.3rem"><button class="btn sm" data-copy="${esc(s.token)}">Copier</button><button class="btn sm" data-open="${esc(s.token)}">Ouvrir</button>${!s.revokedAt ? `<button class="btn sm" data-revoke="${esc(s.token)}">Révoquer</button>` : ''}</div></td></tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucun lien. Créez-en un pour transmettre une fiche à un client, un exploitant ou un contrôleur sans lui donner de compte.</div></td></tr>`}
+  </tbody></table></div></div>`;
+
+  const linkOf = (t) => location.origin + '/partage?t=' + encodeURIComponent(t);
+  const copy = async (t) => {
+    const url = linkOf(t);
+    try { await navigator.clipboard.writeText(url); toast('Lien copié : ' + url, 6000); }
+    catch { modal(`<h2>Lien de délégation</h2><p class="small">Copiez ce lien et transmettez-le au destinataire :</p><input class="inp" value="${esc(url)}" readonly onclick="this.select()">`); }
+  };
+  const newShare = async () => {
+    let equipment = [], chantiers = [], documents = [];
+    try {
+      [equipment, chantiers, documents] = await Promise.all([
+        api('GET', 'equipment').catch(() => DF().equipment || []),
+        Promise.resolve(DF().chantiers || []),
+        Promise.resolve(DF().documents || []),
+      ]);
+    } catch { /* */ }
+    const options = [
+      ...((chantiers || []).map((c) => ['chantier:' + c.id, 'Chantier — ' + c.name])),
+      ...((equipment || []).map((e) => ['equipement:' + e.id, 'Équipement — ' + e.name + ' (' + e.id + ')'])),
+      ...((documents || []).map((d) => ['document:' + d.id, 'Document — ' + d.title + (d.ref ? ' (' + d.ref + ')' : '')])),
+    ];
+    if (!options.length) { toast('Aucune fiche disponible à partager. Ajoutez d’abord un chantier, un équipement ou un document.'); return; }
+    formModal({
+      title: 'Créer un lien de délégation',
+      intro: '<p class="muted small">Le destinataire voit uniquement la fiche choisie, sans données personnelles sensibles ni montants. Le lien expire et se révoque.</p>',
+      fields: [
+        { name: 'fiche', label: 'Fiche à partager', type: 'select', options, required: true },
+        { name: 'recipient', label: 'Destinataire (nom / organisme)', value: '', placeholder: 'Client, exploitant réseau, contrôleur…' },
+        { name: 'days', label: 'Durée de validité (jours)', type: 'number', min: 1, max: 365, value: 7 },
+        { name: 'maxUses', label: 'Nombre maximum d\'ouvertures', type: 'number', min: 1, max: 500, value: 25 },
+        { name: 'note', label: 'Message pour le destinataire', type: 'textarea' },
+      ],
+      submitLabel: 'Créer le lien',
+      onSubmit: async (vals) => {
+        const [resource, resourceId] = String(vals.fiche).split(':');
+        const r = await api('POST', 'shares', { resource, resourceId, recipient: vals.recipient, days: vals.days, maxUses: vals.maxUses, note: vals.note });
+        await copy(r.token); render();
+      },
+    });
+  };
+  $('#share-new', v).onclick = newShare;
+  $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
+  $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
+  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
+    b.disabled = true;
+    try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
+    catch (err) { toast(err.message || 'Révocation impossible'); b.disabled = false; }
+  }));
+  sortableTables(v);
+};
+
+// ---------------- Stockage et synchronisation ----------------
+ROUTES.stockage = async (v) => {
+  let est = null;
+  try { est = await navigator.storage.estimate(); } catch { est = null; }
+  let cachesCount = 0, cacheBytes = 0;
+  try {
+    const names = await caches.keys();
+    cachesCount = names.length;
+    for (const n of names) { const c = await caches.open(n); const keys = await c.keys(); cacheBytes += keys.length; }
+  } catch { /* */ }
+  let server = null;
+  if (isAdmin()) { try { server = await api('GET', 'stats/storage'); } catch { server = null; } }
+  const mb = (b) => b == null ? '–' : (b > 1048576 ? (b / 1048576).toFixed(1) + ' Mo' : Math.round(b / 1024) + ' Ko');
+  const used = est ? est.usage : null, quota = est ? est.quota : null;
+  const pct = used && quota ? Math.min(100, (used / quota) * 100) : 0;
+  const queue = S.queue || [];
+  const last = S.lastSync ? fmtDT(S.lastSync) : '–';
+  const top = server ? Object.entries(server.collections || {}).sort((a, b) => (b[1]?.bytes || 0) - (a[1]?.bytes || 0)).slice(0, 8) : [];
+  v.innerHTML = `<div class="head"><div><h1>Stockage et synchronisation</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Ce que l'appareil garde hors ligne, ce qui attend l'envoi et ce que le serveur contient réellement.</p></div>
+    <button class="btn primary" id="sync-now">${ICON.activity} Synchroniser maintenant</button></div>
+  <div class="grid g4 section">
+    ${kpi(mb(used), 'Données locales', pct > 85 ? 'warn' : '', '', { icon: 'box', sub: quota ? 'sur ' + mb(quota) + ' disponibles' : 'estimation indisponible' })}
+    ${kpi(queue.length, 'En attente d\'envoi', queue.length ? 'warn' : 'ok', '', { icon: 'clock', sub: queue.length ? 'Hors ligne ou non confirmé' : 'Tout est envoyé' })}
+    ${kpi((S.rejected || []).length, 'Envois refusés', (S.rejected || []).length ? 'red' : 'ok', '#/envois', { icon: 'alert', sub: 'À vérifier un par un' })}
+    ${kpi(server ? server.totalRecords : '–', 'Fiches sur le serveur', '', '', { icon: 'globe', sub: server ? mb(server.totalBytes) + ' de données' : 'Réservé à l\'administrateur' })}
+  </div>
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.box} Espace de l'appareil</h2>
+      <p class="muted small" style="margin:-.3rem 0 .9rem">Cache de l'application, copies hors ligne et file d'attente.</p>
+      <div class="bar" style="height:10px;background:#E8EEF7;border-radius:99px;overflow:hidden"><div style="height:100%;width:${pct.toFixed(1)}%;background:${pct > 85 ? '#E11D48' : '#2563EB'}"></div></div>
+      <p class="small" style="margin:.5rem 0 0">${used != null ? mb(used) + ' utilisés (' + pct.toFixed(1) + ' % du quota)' : 'Le navigateur ne fournit pas d\'estimation.'}</p>
+      <table style="margin-top:.8rem"><tr><th>Dernière synchronisation</th><td>${esc(last)}</td></tr>
+      <tr><th>File d'attente</th><td>${queue.length} action${queue.length > 1 ? 's' : ''}</td></tr>
+      <tr><th>Envois refusés</th><td>${(S.rejected || []).length}</td></tr>
+      <tr><th>Cache service worker</th><td>${cachesCount} espace${cachesCount > 1 ? 's' : ''} · ${cacheBytes} ressources</td></tr>
+      <tr><th>Mode</th><td>${navigator.onLine ? 'En ligne' : 'Hors ligne'}</td></tr></table>
+      <div class="row" style="margin-top:.8rem"><button class="btn" id="queue-detail">Voir la file d'attente</button><button class="btn" id="clear-local">Vider la copie locale</button></div>
+      <p class="muted small" style="margin-top:.6rem">La copie locale sert uniquement au hors ligne. La vider ne supprime aucune donnée du serveur ; reconnectez-vous pour la reconstituer.</p>
+    </div>
+    <div class="card"><h2>${ICON.globe} Volumétrie serveur</h2>
+      ${server ? `<p class="muted small" style="margin:-.3rem 0 .9rem">Mesurée le ${fmtDT(server.checkedAt)} : ${server.totalRecords} fiches, ${mb(server.totalBytes)}, ${server.historyEntries} entrées d'historique, ${server.photos} photos, ${server.backups} sauvegardes.</p>
+      <div class="list">${top.map(([c, x]) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(c)}</b><br><span class="muted small">${x.count} fiche${x.count > 1 ? 's' : ''}</span></span><span class="small">${mb(x.bytes)}</span></div>`).join('')}</div>
+      <p class="muted small">Les photos et l'historique sont stockés séparément, une clé par élément.</p>` : `<div class="empty">${ICON.shield}Les volumes détaillés sont visibles par l'administrateur.</div>`}
+    </div>
+  </div>`;
+  $('#sync-now', v).onclick = async () => {
+    if (!navigator.onLine) return toast('Hors ligne : la synchronisation reprendra à la reconnexion.');
+    const btn = $('#sync-now', v); btn.disabled = true;
+    try { await sendQueue(); await refresh(); toast('Synchronisation effectuée'); }
+    catch (err) { toast(err.message || 'Synchronisation impossible'); }
+    finally { btn.disabled = false; }
+  };
+  $('#clear-local', v).onclick = async () => {
+    if (!(await confirmBox('Vider la copie locale (cache de l\'appareil) ? Aucune donnée du serveur n\'est supprimée. Les actions en attente seront perdues : vérifiez qu\'il n\'y en a pas.', 'Vider la copie locale'))) return;
+    if ((S.queue || []).length) return toast('Des actions sont encore en attente : envoyez-les avant de vider.');
+    try {
+      await idb.clear();
+      try { const names = await caches.keys(); await Promise.all(names.map((n) => caches.delete(n))); } catch { /* Cache API indisponible */ }
+      toast('Copie locale vidée'); await refresh();
+    } catch (err) { toast(err.message || 'Impossible de vider la copie locale'); }
+  };
+  const qd = $('#queue-detail', v); if (qd) qd.onclick = () => modal(`<h2>File d'attente</h2>${queue.length ? `<div class="list">${queue.map((q) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(q.label || q.path)}</b><br><span class="muted small">${esc(q.method)} ${esc(q.path)} · ${fmtDT(q.at)}</span></span></div>`).join('')}</div>` : '<p class="muted">Aucune action en attente.</p>'}<div class="actions"><button class="btn" data-close>Fermer</button></div>`);
+  paintStatus();
+};
+
+// ---------------- Notifications email (carte des réglages) ----------------
+async function mountNotifCard(slot) {
+  let data = null;
+  try { data = await api('GET', 'notifications'); } catch (e) { slot.innerHTML = `<h2>${ICON.bell} Notifications email</h2><p class="err">${esc(e.message)}</p>`; return; }
+  const s = data.settings;
+  const last = (data.outbox || [])[0];
+  const stPill = (st) => `<span class="pill ${st === 'envoyé' ? 'green' : st === 'échec' ? 'red' : 'orange'}">${esc(st || '–')}</span>`;
+  slot.innerHTML = `<div class="head"><h2>${ICON.bell} Notifications email</h2>${stPill(data.configured ? (s.enabled ? 'activé' : 'prêt') : 'clé absente')}</div>
+    <p class="muted small">Synthèse quotidienne des alertes (habilitations, documents, maintenances, courriers, stocks, sauvegardes) envoyée aux destinataires choisis.</p>
+    <table><tr><th>État</th><td>${s.enabled ? '<span class="pill green">Activé</span>' : '<span class="pill">Désactivé</span>'} ${data.configured ? '' : '<span class="pill orange">RESEND_API_KEY absente : les messages sont enregistrés mais pas envoyés</span>'}</td></tr>
+    <tr><th>Destinataires</th><td>${s.recipients.length ? s.recipients.map(esc).join('<br>') : '<span class="muted">Aucun</span>'}</td></tr>
+    <tr><th>Expéditeur</th><td class="small">${esc(s.from || '–')}</td></tr>
+    <tr><th>Dernière synthèse</th><td class="small">${s.lastSentAt ? fmtDT(s.lastSentAt) + ' · ' + esc(s.lastStatus || '') : '–'}</td></tr></table>
+    <div class="row" style="margin-top:.6rem"><button class="btn" id="notif-conf">Configurer</button><button class="btn" id="notif-test">Envoyer un test</button><button class="btn dark" id="notif-digest">Envoyer la synthèse</button></div>
+    ${last ? `<p class="muted small" style="margin-top:.6rem">Dernier message : ${esc(last.subject)} — ${stPill(last.status)}${last.error ? ' · ' + esc(last.error) : ''}</p>` : ''}`;
+  $('#notif-conf', slot).onclick = () => formModal({
+    title: 'Notifications email',
+    intro: '<p class="muted small">L\'envoi utilise Resend. Sans clé API, rien n\'est envoyé : la synthèse reste consultable dans la boîte d\'envoi.</p>',
+    fields: [
+      { name: 'enabled', label: 'Synthèse quotidienne', type: 'select', options: [['0', 'Désactivée'], ['1', 'Activée']], value: s.enabled ? '1' : '0' },
+      { name: 'from', label: 'Expéditeur', value: s.from, placeholder: 'MIMOUNI Gestion <gestion@votre-domaine.fr>' },
+      { name: 'recipients', label: 'Destinataires (séparés par des virgules)', type: 'textarea', value: (s.recipients || []).join(', ') },
+      { name: 'hHab', label: 'Habilitations : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.habilitations },
+      { name: 'hDoc', label: 'Documents : prévenir X jours avant la revue', type: 'number', min: 0, max: 365, value: s.horizon.documents },
+      { name: 'hMnt', label: 'Maintenances : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.maintenances },
+      { name: 'aHab', label: 'Inclure les habilitations', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.habilitations ? '1' : '0' },
+      { name: 'aDoc', label: 'Inclure la documentation', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.documents ? '1' : '0' },
+      { name: 'aMnt', label: 'Inclure les maintenances', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.maintenances ? '1' : '0' },
+      { name: 'aFlow', label: 'Inclure les courriers', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.courriers ? '1' : '0' },
+      { name: 'aStock', label: 'Inclure les stocks', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.stocks ? '1' : '0' },
+      { name: 'aBackup', label: 'Inclure les sauvegardes', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.sauvegardes ? '1' : '0' },
+    ],
+    submitLabel: 'Enregistrer',
+    onSubmit: async (vals) => {
+      await api('PUT', 'notifications', {
+        enabled: vals.enabled === '1', from: vals.from, recipients: vals.recipients,
+        horizon: { habilitations: Number(vals.hHab), documents: Number(vals.hDoc), maintenances: Number(vals.hMnt) },
+        alerts: { habilitations: vals.aHab === '1', documents: vals.aDoc === '1', maintenances: vals.aMnt === '1', courriers: vals.aFlow === '1', stocks: vals.aStock === '1', sauvegardes: vals.aBackup === '1' },
+      });
+      toast('Réglages de notifications enregistrés'); mountNotifCard(slot);
+    },
+  });
+  $('#notif-test', slot).onclick = async () => {
+    const btn = $('#notif-test', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/test', {});
+      toast(r.status === 'envoyé' ? 'Message de test envoyé à ' + r.to : 'Test non envoyé : ' + (r.error || r.status), 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi du test impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+  $('#notif-digest', slot).onclick = async () => {
+    const btn = $('#notif-digest', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/digest', {});
+      toast('Synthèse : ' + (r.status || '') + ' — ' + (r.total ?? 0) + ' point(s)', 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi de la synthèse impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+}
+
+// ---------------- Page publique d'un lien de délégation ----------------
+async function tryPublicShare() {
+  if (!/^\/partage\/?$/.test(location.pathname)) return false;
+  const app = $('#app');
+  const token = new URLSearchParams(location.search).get('t') || '';
+  const shell = (html) => { app.innerHTML = `<div style="max-width:900px;margin:0 auto;padding:1.2rem">${html}</div>`; };
+  if (!token) { shell(`<div class="card"><h1>Lien incomplet</h1><p>Ce lien ne contient pas de jeton. Demandez un nouveau lien à votre interlocuteur.</p></div>`); return true; }
+  shell('<div class="card"><p>Chargement de la fiche…</p></div>');
+  try {
+    const r = await fetch('/api/public/share/' + encodeURIComponent(token));
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Lien indisponible.');
+    const p = d.payload || {};
+    const fields = (p.fields || []).map(([l, v]) => `<tr><th>${esc(l)}</th><td>${esc(v)}</td></tr>`).join('');
+    const tasks = (p.tasks || []).length ? `<div class="card section"><h2>Tâches en cours</h2><div class="table-wrap"><table><thead><tr><th>Tâche</th><th>Statut</th><th>Échéance</th></tr></thead><tbody>${p.tasks.map((t) => `<tr><td>${esc(t.title)}</td><td>${esc(t.status)}</td><td>${t.due ? esc(fmtD(t.due)) : '–'}</td></tr>`).join('')}</tbody></table></div></div>` : '';
+    const link = p.link ? `<p style="margin-top:.8rem"><a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier</a></p>` : '';
+    shell(`<div class="card section" style="display:flex;gap:.7rem;align-items:center"><span class="brand-mark" style="background:#0B2440;color:#fff;border-radius:10px;width:40px;height:40px;display:grid;place-items:center">${ICON.bolt}</span><div><b>MIMOUNI INDUSTRIEL ÉLECTRICITÉ</b><br><span class="muted small">Fiche transmise en lecture seule</span></div></div>
+      <div class="card section"><div class="head"><div><h1 style="margin-bottom:.2rem">${esc(p.title || d.label)}</h1><p class="muted small" style="margin:0">${esc(d.resource)} · référence ${esc(p.reference || '')}</p></div><span class="pill">Lecture seule</span></div>
+      ${d.recipient ? `<p class="small">Destinataire : <b>${esc(d.recipient)}</b></p>` : ''}
+      ${d.note ? `<div class="notice small">${esc(d.note)}</div>` : ''}
+      <div class="table-wrap"><table><tbody>${fields}</tbody></table></div>${link}</div>
+      ${tasks}
+      <div class="card section"><p class="muted small" style="margin:0">Lien créé le ${esc(fmtDT(d.createdAt))}, valable jusqu'au ${esc(fmtD(d.expiresAt))} · ${d.uses || 0} ouverture(s) sur ${d.maxUses || '∞'}. Aucune donnée personnelle sensible ni montant n'est transmis. Ce lien peut être révoqué à tout moment par son créateur.</p></div>`);
+    document.title = (p.title || 'Fiche partagée') + ' — MIMOUNI';
+  } catch (e) {
+    shell(`<div class="card section"><h1>Lien indisponible</h1><p>${esc(e.message)}</p><p class="muted small">Si le lien a expiré, demandez-en un nouveau à votre interlocuteur.</p></div>`);
+  }
+  return true;
+}
+
+function initAI() {
+  if (document.getElementById('ai-btn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'ai-btn';
+  btn.innerHTML = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8M8 14h5"/></svg>`;
+  btn.title = 'Assistant Grok';
+  btn.style.cssText = 'position:fixed;bottom:1.5rem;right:1.5rem;width:56px;height:56px;border-radius:50%;background:#2563EB;color:#fff;border:none;font-size:1.6rem;box-shadow:0 4px 16px rgba(37,99,235,0.35);z-index:90;cursor:pointer;';
+  document.body.appendChild(btn);
+  btn.onclick = openAI;
+  loadAIHistory();
+}
+let aiHistory = [];
+function loadAIHistory() {
+  try { aiHistory = JSON.parse(localStorage.getItem('mimouni_ai') || '[]'); } catch { aiHistory = []; }
+}
+function saveAIHistory() { localStorage.setItem('mimouni_ai', JSON.stringify(aiHistory.slice(-40))); }
+function openAI() {
+  if (document.querySelector('.ai-panel')) return;
+  const panel = document.createElement('div');
+  panel.className = 'ai-panel';
+  panel.style.cssText = 'position:fixed;bottom:5.2rem;right:1rem;width:min(370px,calc(100vw - 1.5rem));height:min(540px,76vh);background:#FFFFFF;border-radius:18px;box-shadow:0 24px 60px -20px rgba(8,24,49,.45);z-index:91;display:flex;flex-direction:column;overflow:hidden;border:1px solid #E4EAF3;';
+  panel.innerHTML = `
+    <div style="background:linear-gradient(135deg,#0B2440,#1D4ED8);color:#fff;padding:0.8rem 1rem;display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;font-size:0.95rem;letter-spacing:-.01em">Assistant MIMOUNI</span><button id="ai-close" style="background:none;border:none;color:#CBD5E1;font-size:1.3rem;cursor:pointer;line-height:1">×</button></div>
+    <div id="ai-msgs" style="flex:1;overflow-y:auto;padding:0.75rem;background:#F9FAFB"></div>
+    <div style="padding:0.5rem;border-top:1px solid #E5E7EB;display:flex;gap:0.35rem;align-items:center;background:#fff">
+      <button id="ai-mic" title="Parler" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg></button>
+      <input type="file" id="ai-photo" accept="image/*" capture="environment" style="display:none">
+      <button id="ai-cam" title="Photo" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <input id="ai-input" placeholder="Écrivez votre message…" style="flex:1;padding:0.45rem 0.6rem;border:1px solid #D1D5DB;border-radius:8px;font-size:16px;min-width:0;outline:none">
+      <button id="ai-send" style="background:#2563EB;color:#fff;border:none;border-radius:8px;padding:0.45rem 0.7rem;font-size:0.82rem;font-weight:500;cursor:pointer;flex-shrink:0">Envoyer</button>
+    </div>`;
+  document.body.appendChild(panel);
+  document.getElementById('ai-close').onclick = () => panel.remove();
+  const send = (text) => {
+    const q = (text || document.getElementById('ai-input').value).trim(); if (!q) return;
+    document.getElementById('ai-input').value = '';
+    addMsg(q, true);
+    aiHistory.push({ role: 'user', text: q });
+    setTimeout(async () => {
+      const reply = await aiReply(q);
+      const actionMatch = reply.match(/ACTION:\s*(\{.*\})/s);
+      let display = reply.replace(/ACTION:\s*\{.*\}/s, '').trim();
+      addMsg(display || reply, false);
+      if (actionMatch) {
+        try {
+          const action = JSON.parse(actionMatch[1]);
+          const ok = confirm(`Confirmer l'action : ${JSON.stringify(action)} ?`);
+          if (ok) {
+            let result = 'Action non reconnue';
+            if (action.type === 'create_tech') {
+              const r = await api('POST', 'technicians', { firstName: action.firstName, lastName: action.lastName, position: action.position || 'Technicien', active: true });
+              result = 'Technicien créé : ' + r.id;
+            } else if (action.type === 'delete_tech') {
+              await api('DELETE', 'technicians/' + action.id);
+              result = 'Technicien supprimé';
+            } else if (action.type === 'create_chantier') {
+              const r = await api('POST', 'chantiers', { name: action.name, client: action.client || '', status: 'En préparation' });
+              result = 'Chantier créé : ' + r.id;
+            } else if (action.type === 'delete_chantier') {
+              await api('DELETE', 'chantiers/' + action.id);
+              result = 'Chantier supprimé';
+            }
+            addMsg('✅ ' + result, false);
+            await loadData(); render();
+          } else {
+            addMsg('Action annulée.', false);
+          }
+        } catch (e) { addMsg('Erreur action : ' + e.message, false); }
+      }
+      aiHistory.push({ role: 'assistant', text: display || reply });
+      saveAIHistory();
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(display || reply);
+        u.lang = 'fr-FR';
+        speechSynthesis.speak(u);
+      }
+    }, 300);
+  };
+  document.getElementById('ai-send').onclick = () => send();
+  document.getElementById('ai-input').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+  document.getElementById('ai-mic').onclick = () => {
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) { alert('Reconnaissance vocale non supportée sur ce navigateur.'); return; }
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new Rec();
+    rec.lang = 'fr-FR';
+    rec.onresult = (e) => send(e.results[0][0].transcript);
+    rec.start();
+  };
+  document.getElementById('ai-cam').onclick = () => document.getElementById('ai-photo').click();
+  document.getElementById('ai-photo').onchange = (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    addMsg('📷 Photo envoyée', true);
+    setTimeout(() => addMsg('J’ai bien reçu la photo. Pour l’instant je peux analyser les données textuelles de l’application. Dites-moi ce que vous voulez que je fasse avec cette image.', false), 400);
+  };
+  aiHistory.forEach(m => addMsg(m.text, m.role === 'user'));
+  if (!aiHistory.length) addMsg('Comment puis-je vous aider aujourd’hui ?', false);
+}
+function addMsg(text, me) {
+  const box = document.getElementById('ai-msgs');
+  if (!box) return;
+  const div = document.createElement('div');
+  div.style.cssText = `margin:0.25rem 0;padding:0.45rem 0.65rem;border-radius:12px;max-width:82%;white-space:pre-wrap;font-size:0.87rem;line-height:1.35;${me ? 'background:#2563EB;color:#fff;margin-left:auto' : 'background:#fff;color:#1F2937;border:1px solid #E5E7EB'}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+async function aiReply(q) {
+  const d = D();
+  const context = `Données actuelles : ${d.technicians.length} techniciens, ${d.chantiers.length} chantiers (${d.chantiers.filter(c => c.status === 'En cours').length} en cours), ${d.absences.length} absences.
+Techniciens : ${d.technicians.slice(0, 10).map(t => t.id + ':' + t.firstName + ' ' + t.lastName).join(', ')}
+Chantiers : ${d.chantiers.slice(0, 8).map(c => c.id + ':' + c.name).join(', ')}`;
+  try {
+    const r = await fetch('/api/groq', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [
+        { role: 'system', content: `Tu es l'assistant MIMOUNI INDUSTRIEL ÉLECTRICITÉ. Tu peux lire et proposer des modifications.
+Pour proposer une action, termine ta réponse par une ligne exacte :
+ACTION: {type, ...params}
+Types possibles :
+- {type:"create_tech", firstName, lastName, position}
+- {type:"delete_tech", id}
+- {type:"create_chantier", name, client}
+- {type:"delete_chantier", id}
+Sinon, réponds normalement en français.
+${context}` },
+        { role: 'user', content: q }
+      ] })
+    });
+    if (r.ok) {
+      const data = await r.json();
+      const content = data.choices?.[0]?.message?.content;
+      if (content) return content.trim();
+      return 'Réponse reçue mais vide. Détail : ' + JSON.stringify(data).slice(0, 200);
+    } else {
+      return 'Erreur API (' + r.status + ')';
+    }
+  } catch (e) {}
+  const low = q.toLowerCase();
+  if (low.includes('technicien') || low.includes('employé')) return `Vous avez ${d.technicians.length} techniciens.`;
+  if (low.includes('chantier')) return `Il y a ${d.chantiers.length} chantier(s).`;
+  return 'Je peux vous aider sur les techniciens, chantiers et absences.';
+}
+
+// ---------------- Étiquettes QR (génération et impression en lot) ----------------
+const ETQ_FORMATS = {
+  '24': { label: 'Planche A4 — 24 étiquettes (3 × 8)', cols: 3, rows: 8 },
+  '12': { label: 'Planche A4 — 12 étiquettes (2 × 6)', cols: 2, rows: 6 },
+  '6': { label: 'Planche A4 — 6 étiquettes (2 × 3)', cols: 2, rows: 3 },
+  '1': { label: 'Étiquette seule (50 × 30 mm)', cols: 1, rows: 1 },
+};
+ROUTES.etiquettes = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La génération des étiquettes QR est réservée à l\'administrateur.</p></div>'; return; }
+  const all = (DF().equipment || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const q = (PL.etqQ || '').toLowerCase();
+  const fs = PL.etqSite || '';
+  const list = all.filter((e) => (!q || (e.name + ' ' + e.id + ' ' + (e.type || '')).toLowerCase().includes(q)) && (!fs || (e.siteId || siteOfChantier(e.chantierId)) === fs));
+  const sel = new Set((PL.etqSel || []).filter((id) => all.some((e) => e.id === id))); PL.etqSel = [...sel];
+  const disabled = all.filter((e) => e.qrDisabled).length;
+  const printed = all.filter((e) => e.labelPrints).length;
+  v.innerHTML = `<div class="head"><div><h1>Étiquettes QR <span class="muted small">(${all.length} équipements)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Chaque étiquette porte un lien permanent vers la fiche. Sélectionnez les équipements, choisissez la planche, imprimez ou enregistrez le QR en image.</p></div>
+    <div class="row"><button class="btn" id="etq-verify">${ICON.shield} Vérifier le format des liens</button><button class="btn primary" id="etq-print">${ICON.doc} Imprimer la sélection</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(all.length, 'Étiquettes disponibles', '', '', { icon: 'box', sub: `${new Set(all.map((e) => e.siteId || siteOfChantier(e.chantierId))).size} site(s)` })}
+    ${kpi(sel.size, 'Sélection', sel.size ? 'ok' : '', '', { icon: 'check', sub: 'Étiquettes à imprimer' })}
+    ${kpi(printed, 'Déjà imprimées', '', '', { icon: 'doc', sub: `${all.reduce((n, e) => n + (e.labelPrints || 0), 0)} impressions` })}
+    ${kpi(disabled, 'QR désactivés', disabled ? 'red' : 'ok', '', { icon: 'alert', sub: 'Étiquettes à remplacer' })}
+  </div>
+  <div class="card section">
+    <div class="toolbar">
+      <input class="inp" id="etq-q" placeholder="Rechercher un équipement…" value="${esc(PL.etqQ || '')}">
+      <select class="inp" id="etq-site" aria-label="Filtrer par site"><option value="">Tous les sites</option>${sitesList().map((s) => `<option value="${esc(s.id)}" ${fs === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <select class="inp" id="etq-format" aria-label="Format d'impression">${Object.entries(ETQ_FORMATS).map(([k, f]) => `<option value="${k}" ${(PL.etqFormat || '24') === k ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>
+      <button class="btn sm" id="etq-all">Tout sélectionner</button>
+      <button class="btn sm" id="etq-none">Vider</button>
+    </div>
+    <div class="table-wrap"><table data-sort><thead><tr><th data-nosort></th><th>Code</th><th>Désignation</th><th>Site</th><th>État QR</th><th>Impressions</th><th data-nosort></th></tr></thead><tbody>
+    ${list.map((e) => `<tr><td><input type="checkbox" data-etq-pick="${esc(e.id)}" ${sel.has(e.id) ? 'checked' : ''} aria-label="Sélectionner ${esc(e.id)}"></td>
+      <td><b>${esc(e.id)}</b></td><td>${esc(e.name)}${demoTag(e)}</td><td>${sitePill(e.siteId || siteOfChantier(e.chantierId)) || '–'}</td>
+      <td>${e.qrDisabled ? '<span class="pill red">Désactivé</span>' : '<span class="pill green">Actif</span>'}</td>
+      <td class="small">${e.labelPrints ? e.labelPrints : '–'}${e.lastLabelAt ? `<br><span class="muted small">${esc(fmtD(e.lastLabelAt))}</span>` : ''}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-etq-one="${esc(e.id)}">Aperçu</button><button class="btn sm" data-etq-png="${esc(e.id)}">PNG</button><button class="btn sm" data-etq-link="${esc(e.id)}">Lien</button></div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">Aucun équipement ne correspond au filtre.</td></tr>`}
+    </tbody></table></div>
+    <p class="muted small" style="margin:.7rem 0 0">${list.length} étiquette(s) affichée(s) · l'impression en lot est enregistrée dans le journal, étiquette par étiquette.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Aperçu</h2><div id="etq-preview" style="padding:1rem 0"></div></div>`;
+  const saveSel = () => { PL.etqSel = [...sel]; };
+  $$('[data-etq-pick]', v).forEach((c) => (c.onchange = () => {
+    if (c.checked) sel.add(c.dataset.etqPick); else sel.delete(c.dataset.etqPick);
+    saveSel(); render();
+  }));
+  const qi = $('#etq-q', v); if (qi) qi.oninput = (ev) => { PL.etqQ = ev.target.value; clearTimeout(PL.etqT); PL.etqT = setTimeout(() => render().then(() => { const i = $('#etq-q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }), 300); };
+  const si = $('#etq-site', v); if (si) si.onchange = () => { PL.etqSite = si.value; render(); };
+  const fi = $('#etq-format', v); if (fi) fi.onchange = () => { PL.etqFormat = fi.value; };
+  $('#etq-all', v).onclick = () => { list.forEach((e) => sel.add(e.id)); saveSel(); render(); };
+  $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
+  $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+  }));
+  $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
+    if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
+    try {
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const url = qr.createDataURL(12, 4);
+      const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
+      toast('QR enregistré : ' + e.id);
+    } catch (err) { toast('Génération impossible : ' + err.message); }
+  }));
+  $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
+    const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
+    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+  }));
+  $('#etq-verify', v).onclick = async () => {
+    const bad = [];
+    for (const e of all) {
+      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
+      if (id !== expected) bad.push(e.id);
+    }
+    const dead = all.filter((e) => e.qrDisabled);
+    toast(`Contrôle du format : ${all.length - bad.length} lien(s) au format attendu, ${bad.length} anomalie(s) de format, ${dead.length} QR désactivé(s).`, 8000);
+    if (bad.length) modal(`<h2>Liens non conformes</h2><p class="small">Ces étiquettes doivent être réimprimées :</p><ul>${bad.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
+  };
+  $('#etq-print', v).onclick = async () => {
+    const chosen = list.filter((e) => sel.has(e.id));
+    if (!chosen.length) return toast('Sélectionnez au moins un équipement.');
+    const inactive = chosen.filter((e) => e.qrDisabled);
+    if (inactive.length) {
+      toast('Impression bloquée : ' + inactive.length + ' QR désactivé(s). Réactivez-les ou retirez-les de la sélection.');
+      $('#etq-preview', v).innerHTML = '<div class="notice"><b>Étiquettes non imprimées :</b> ' + inactive.map((e) => esc(e.id)).join(', ') + '</div>';
+      return;
+    }
+    const fmt = PL.etqFormat || '24';
+    if (fmt === '1' && chosen.length === 1) return printLabel(chosen[0]);
+    printSheet(chosen, ETQ_FORMATS[fmt]);
+    try {
+      await api('POST', 'equipment/labels', { ids: chosen.map((e) => e.id), format: fmt });
+      await loadData();
+      toast(`${chosen.length} étiquette(s) imprimée(s) et enregistrée(s) dans le journal`, 6000);
+    } catch (err) { toast('Impression faite, enregistrement impossible : ' + err.message, 7000); }
+  };
+  sortableTables(v);
+};
+
+// Impression d'une planche : iframe isolée, pour ne pas dépendre des styles de l'écran.
+function printSheet(equips, fmt) {
+  const per = fmt.cols * fmt.rows;
+  const sheets = [];
+  for (let i = 0; i < equips.length; i += per) sheets.push(equips.slice(i, i + per));
+  const single = fmt.cols === 1 && fmt.rows === 1;
+  const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
+  const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
+        <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
+        <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
+        <div style="font-size:8pt;font-weight:900;font-family:'Courier New',monospace">${esc(e.id)}</div>
+      </div></div>`).join('')}</div>`).join('');
+  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquettes QR MIMOUNI</title><style>
+    @page{size:${single ? '50mm 30mm' : 'A4'};margin:${single ? '0' : '6mm'}}
+    body{margin:0;font-family:system-ui,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .sheet{break-after:page}
+    svg{width:100%;height:100%;display:block}
+  </style></head><body>${body}</body></html>`;
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(f);
+  f.onload = () => {
+    try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('Impression bloquée par le navigateur : ' + e.message); }
+    setTimeout(() => f.remove(), 60000);
+  };
+  f.srcdoc = html;
+}
+
+// ---------------- Preuves et traçabilité ----------------
+const PREUVE_ENTITIES = [['', 'Tous les objets'], ['équipement', 'Équipements'], ['chantier', 'Chantiers'], ['document', 'Documents'], ['courrier', 'Courriers'], ['maintenance', 'Maintenances'], ['technicien', 'Techniciens'], ['pointage', 'Pointages'], ['absence', 'Absences'], ['signalement', 'Signalements'], ['partage', 'Liens de délégation'], ['preuve', 'Preuves'], ['sauvegarde', 'Sauvegardes'], ['notification', 'Notifications'], ['rgpd', 'RGPD']];
+ROUTES.preuves = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La vérification des preuves est réservée à l\'administrateur.</p></div>'; return; }
+  let s = null;
+  try { s = await api('GET', 'preuves'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const from = PL.prFrom || todayISO().slice(0, 4) + '-01-01';
+  const to = PL.prTo || todayISO();
+  const entity = PL.prEntity || '';
+  const actor = PL.prActor || '';
+  v.innerHTML = `<div class="head"><div><h1>Preuves et traçabilité</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Le journal est chaîné : chaque entrée porte l'empreinte de son contenu et la référence de la précédente. Une modification ou une suppression casse la chaîne et devient visible ici.</p></div>
+    <div class="row"><button class="btn" id="pr-verify">${ICON.shield} Vérifier l'intégrité</button><button class="btn primary" id="pr-pack">${ICON.doc} Constituer un paquet de preuve</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(s.entries, 'Entrées du journal', '', '', { icon: 'list', sub: s.legacy ? s.legacy + ' antérieure(s) à la chaîne' : 'Toutes chaînées' })}
+    ${kpi(s.intact ? 'Intègre' : s.anomalies.length + ' anomalie(s)', 'État de la chaîne', s.intact ? 'ok' : 'red', '', { icon: s.intact ? 'check' : 'alert', sub: s.intact ? (s.ruptures.length ? s.ruptures.length + ' rupture(s) de maillon' : 'Aucune altération détectée') : 'Contenu altéré : à analyser' })}
+    ${kpi(s.firstAt ? fmtD(s.firstAt) : '–', 'Première entrée', '', '', { icon: 'clock', sub: s.lastAt ? 'Dernière : ' + fmtD(s.lastAt) : '' })}
+    ${kpi(s.byWho.length, 'Acteurs tracés', '', '', { icon: 'users', sub: s.byWho[0] ? s.byWho[0].key + ' : ' + s.byWho[0].count : '–' })}
+  </div>
+  ${(s.anomalies.length || s.ruptures.length) ? `<div class="card section" style="border-left:4px solid #E11D48"><h2>${ICON.alert} Points à analyser</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>Action</th><th>Nature</th><th>Entrée</th></tr></thead><tbody>${[...s.anomalies, ...s.ruptures].slice(0, 25).map((a) => `<tr><td class="small">${esc(fmtDT(a.at))}</td><td>${esc(a.action || '–')}</td><td><span class="pill ${a.type === 'empreinte' ? 'red' : 'orange'}">${a.type === 'empreinte' ? 'contenu altéré' : 'maillon rompu'}</span></td><td class="small">${esc(a.key)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted small">Un contenu altéré est grave : comparer avec la sauvegarde correspondante. Un maillon rompu peut venir d'une entrée antérieure au chaînage, d'une restauration de sauvegarde ou de deux écritures simultanées entre deux instances serveur. Dans ce dernier cas, aucune donnée n'est perdue : l'entrée reste lisible et son empreinte est valide.</p></div>` : ''}
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.list} Dernières actions</h2>
+      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Acteur</th><th>Action</th><th>Objet</th><th>Détail</th></tr></thead><tbody>
+      ${(s.last || []).map((e) => `<tr><td class="small">${esc(fmtDT(e.at))}</td><td class="small">${esc(e.who || '–')}</td><td class="small">${esc(e.action || '–')}</td><td class="small">${esc(e.entity || '')}${e.id ? ' · ' + esc(e.id) : ''}</td><td class="small">${esc(e.detail || '–')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Journal vide.</td></tr>'}
+      </tbody></table></div>
+    </div>
+    <div class="card"><h2>${ICON.user} Répartition</h2>
+      <h3 style="font-size:.9rem;margin:.4rem 0">Par acteur</h3>
+      <div class="list">${s.byWho.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+      <h3 style="font-size:.9rem;margin:.9rem 0 .4rem">Par objet</h3>
+      <div class="list">${s.byEntity.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+    </div>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Périmètre du paquet de preuve</h2>
+    <div class="toolbar"><label class="f" style="margin:0">Du<input class="inp" type="date" id="pr-from" value="${esc(from)}"></label>
+      <label class="f" style="margin:0">Au<input class="inp" type="date" id="pr-to" value="${esc(to)}"></label>
+      <select class="inp" id="pr-entity" aria-label="Objet">${PREUVE_ENTITIES.map(([k, l]) => `<option value="${esc(k)}" ${entity === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="pr-actor" placeholder="Acteur (identifiant)" value="${esc(actor)}"></div>
+    <p class="muted small">Le paquet contient les entrées de la période, l'état de la chaîne et l'identité de son auteur. Il est lui-même inscrit au journal.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Trace d'une fiche</h2>
+    <div class="toolbar"><select class="inp" id="tr-type">${PREUVE_ENTITIES.filter(([k]) => k && k !== 'preuve' && k !== 'sauvegarde' && k !== 'notification').map(([k, l]) => `<option value="${esc(k)}" ${k === 'équipement' ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="tr-id" placeholder="Identifiant exact (ex. EQ-AB12CD, DOC-123456)" style="flex:1">
+      <button class="btn dark" id="tr-go">Afficher la trace</button></div>
+    <div id="tr-out"></div>
+  </div>`;
+  const bindPr = (id, key) => { const el = $('#' + id, v); if (el) el.onchange = () => { PL[key] = el.value; render(); }; };
+  bindPr('pr-from', 'prFrom'); bindPr('pr-to', 'prTo'); bindPr('pr-entity', 'prEntity');
+  const ac = $('#pr-actor', v); if (ac) ac.onchange = () => { PL.prActor = ac.value; };
+  $('#pr-verify', v).onclick = async () => {
+    const btn = $('#pr-verify', v); btn.disabled = true;
+    try { const r = await api('GET', 'preuves/verify');
+      toast(r.intact ? `Contenus intègres : ${r.checked} entrées vérifiées${r.legacy ? ', ' + r.legacy + ' antérieure(s) au chaînage' : ''}${r.ruptures.length ? ', ' + r.ruptures.length + ' maillon(s) rompu(s)' : ''}.` : `${r.anomalies.length} contenu(s) altéré(s) : à analyser sans délai.`, 9000);
+      render();
+    } catch (err) { toast(err.message || 'Vérification impossible'); btn.disabled = false; }
+  };
+  $('#pr-pack', v).onclick = async () => {
+    if (from && to && from > to) return toast('La date de début doit précéder la date de fin.');
+    const btn = $('#pr-pack', v); btn.disabled = true;
+    try {
+    const qs = new URLSearchParams({ from, to });
+    if (entity) qs.set('entity', entity);
+    if (actor) qs.set('actor', actor);
+    const bundle = await api('GET', 'preuves/export?' + qs.toString());
+    download(`paquet-preuves-${todayISO()}.json`, new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+    const rows = [['Date', 'Acteur', 'Rôle', 'Action', 'Objet', 'Identifiant', 'Détail', 'Empreinte']];
+    bundle.entries.forEach((e) => rows.push([e.at, e.who, e.role, e.action, e.entity, e.id, e.detail, (e.hash || '').slice(0, 16)]));
+    download(`paquet-preuves-${todayISO()}.csv`, new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast(`${bundle.entries.length} entrée(s) exportée(s), contenus ${bundle.verification.intact ? 'intègres' : 'altérés'}`, 8000);
+    await preuvePDF(bundle);
+    } catch (err) { toast(err.message || 'Création du paquet impossible'); } finally { btn.disabled = false; }
+  };
+  $('#tr-go', v).onclick = async () => {
+    const type = $('#tr-type', v).value; const id = $('#tr-id', v).value.trim();
+    if (!id) return toast('Saisissez un identifiant.');
+    const out = $('#tr-out', v); out.innerHTML = '<p class="muted small">Recherche…</p>';
+    try {
+      const r = await api('GET', 'preuves/trace/' + encodeURIComponent(type) + '/' + encodeURIComponent(id));
+      out.innerHTML = r.entries.length ? `<p class="muted small">${r.entries.length} action(s) sur ${esc(type)} ${esc(id)}</p><div class="list">${r.entries.slice().reverse().map((e) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(e.action)}</b><br><span class="muted small">${esc(fmtDT(e.at))} · ${esc(e.who || '–')}${e.detail ? ' · ' + esc(e.detail) : ''}</span></span><span class="pill">${esc((e.hash || '').slice(0, 8) || 'hors chaîne')}</span></div>`).join('')}</div>` : `<div class="empty">Aucune action trouvée pour cet identifiant.</div>`;
+    } catch (err) { out.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+  };
+};
+async function preuvePDF(bundle) {
+  try {
+    await loadScript('/vendor/jspdf.umd.min.js');
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, M = 15; let y = 0;
+    doc.setFillColor(17, 17, 17); doc.rect(0, 0, W, 24, 'F');
+    doc.setFillColor(200, 16, 46); doc.rect(0, 24, W, 2, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
+    doc.text('MIMOUNI INDUSTRIEL ÉLECTRICITÉ', M, 12);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('Attestation de traçabilité', M, 18.5);
+    doc.setTextColor(17, 17, 17); y = 34;
+    doc.setFontSize(10);
+    doc.text('Paquet de preuve établi le ' + new Date().toLocaleString('fr-FR'), M, y); y += 7;
+    doc.text('Période : ' + (bundle.criteria.from || 'origine') + ' au ' + (bundle.criteria.to || 'aujourd\'hui'), M, y); y += 7;
+    doc.text('Objet : ' + (bundle.criteria.entity || 'tous les objets') + ' · Acteur : ' + (bundle.criteria.actor || 'tous'), M, y); y += 10;
+    doc.setFont('helvetica', 'bold');
+    doc.text(bundle.verification.intact ? 'Chaîne d\'intégrité : INTÈGRE' : 'Chaîne d\'intégrité : ANOMALIES DÉTECTÉES', M, y); y += 7;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    doc.text(bundle.verification.checked + ' entrées vérifiées, ' + bundle.verification.legacy + ' antérieure(s) au chaînage, ' + bundle.verification.anomalies.length + ' anomalie(s).', M, y); y += 10;
+    doc.text('Extrait des dernières entrées :', M, y); y += 6;
+    doc.setFontSize(8);
+    bundle.entries.slice(-28).forEach((e) => {
+      if (y > 275) { doc.addPage(); y = 20; }
+      doc.text(String(e.at || '').slice(0, 16) + '  ' + String(e.who || '').slice(0, 18) + '  ' + String(e.action || '').slice(0, 46), M, y); y += 5;
+    });
+    if (y > 250) { doc.addPage(); y = 20; }
+    doc.setFontSize(8); doc.setTextColor(90, 90, 90);
+    doc.text('Document généré automatiquement à partir du journal chaîné. Il ne remplace pas une preuve judiciaire contradictoire.', M, 285);
+    doc.save(`attestation-tracabilite-${todayISO()}.pdf`);
+  } catch (e) { toast('PDF non généré : ' + e.message); }
+}
+[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
+    if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) {
+      b.disabled = true;
+      try { await rejectedRemove(b.dataset.rjDrop); render(); }
+      catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
+    }
+  }));
+  $('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+    const x = find(b.dataset.rjFix);
+    if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
+    if (x.kind === 'pointage') return sheetForm(x.body, { clientId: x.body.clientId, onDone: async () => { await rejectedRemove(x.qid); render(); } });
+    const skip = ['clientId', 'offline', 'photos', 'baseUpdatedAt', 'clientAt', 'lines', 'correctsId'];
+    const keys = Object.keys(x.body).filter((k) => !skip.includes(k) && ['string', 'number'].includes(typeof x.body[k]));
+    formModal({ title: 'Corriger : ' + x.label, intro: `<p class="err small">Motif du refus : ${esc(x.error)}</p>`, submitLabel: 'Renvoyer', fields: keys.map((k) => ({ name: k, label: k, value: x.body[k], type: typeof x.body[k] === 'number' ? 'number' : 'text' })),
+      onSubmit: async (vals) => { const body = { ...x.body }; keys.forEach((k) => { body[k] = typeof x.body[k] === 'number' ? Number(vals[k]) : vals[k]; }); await resend(x, body); render(); } });
+  }));
+};
+
+ROUTES.profil = async (v) => {
+  v.innerHTML = `<div class="head"><h1>Mon profil</h1></div><div class="card"><table><tr><th>Nom</th><td>${esc(S.me.name)}</td></tr><tr><th>Identifiant</th><td>${esc(S.me.login)}</td></tr><tr><th>Rôle</th><td>${esc(ROLE_LABEL[S.me.role])}</td></tr><tr><th>Version</th><td>${APP_VERSION}</td></tr></table>
+  <div class="row" style="margin-top:.8rem"><button class="btn" id="pw">Changer mon mot de passe</button><button class="btn" id="out">Se déconnecter</button></div></div>`;
+  $('#pw', v).onclick = () => formModal({ title: 'Changer mon mot de passe', fields: [{ name: 'current', label: 'Mot de passe actuel', type: 'password', required: true, autocomplete: 'current-password' }, { name: 'next', label: 'Nouveau mot de passe (10 caractères min.)', type: 'password', required: true, autocomplete: 'new-password' }], onSubmit: async (vals) => { const r = await api('POST', 'me/password', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); toast('Mot de passe changé'); } });
+  $('#out', v).onclick = () => logout();
+  const mfaBox = document.createElement('div'); mfaBox.className = 'card section';
+  mfaBox.innerHTML = `<h2>${ICON.shield} Double authentification</h2><p class="muted small">${S.me.mfa ? 'Active : un code à 6 chiffres est demandé à chaque connexion.' : 'Non active. Recommandé pour les comptes administrateur et chef d\'équipe.'}</p><button class="btn ${S.me.mfa ? '' : 'primary'}" id="mfa-btn">${S.me.mfa ? 'Désactiver' : 'Activer'}</button>`;
+  v.appendChild(mfaBox);
+  $('#mfa-btn', v).onclick = async () => {
+    try {
+      if (S.me.mfa) return formModal({ title: 'Désactiver la double authentification', fields: [{ name: 'password', label: 'Mot de passe', type: 'password', required: true }, { name: 'code', label: 'Code actuel (6 chiffres)', required: true }], onSubmit: async (vals) => { const r = await api('POST', 'me/mfa/disable', vals); S.token = r.token; localStorage.setItem('mimouni_token', r.token); S.me.mfa = false; toast('Double authentification désactivée'); render(); } });
+      const r = await api('POST', 'me/mfa/setup');
+      modal(`<h2>Activer la double authentification</h2><p class="small">Scannez ce QR code avec une application d'authentification (Google Authenticator, Microsoft Authenticator, Aegis…), ou saisissez la clé : <b>${esc(r.secret)}</b></p><div style="max-width:220px;margin:auto">${qrSVG(r.uri, 4)}</div><form id="mfa-form"><label class="f">Code à 6 chiffres<input name="code" inputmode="numeric" maxlength="6" required></label><p class="err" data-err></p><div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Activer</button></div></form>`, (root, close) => { $('#mfa-form', root).onsubmit = async (e) => { e.preventDefault(); try { await api('POST', 'me/mfa/enable', { code: e.target.code.value.trim() }); S.me.mfa = true; toast('Double authentification activée'); close(); render(); } catch (er) { $('[data-err]', root).textContent = er.message; } }; });
+    } catch (e) { toast(e.message); }
+  };
+};
+ROUTES.plus = async (v) => {
+  const DESCR = { '#/pointage': 'Saisir et valider les heures', '#/materiel': 'Équipements et interventions', '#/techniciens': 'Fiches, habilitations, rôles', '#/absences': 'Congés, arrêts, disponibilité', '#/rapports': 'Synthèses et exports', '#/alertes': 'Habilitations et retards', '#/journal': "Historique des actions", '#/reglages': 'Entreprise, données, sauvegardes', '#/scanner': 'Identifier un équipement', '#/planning': 'Affectations de la semaine', '#/chantiers': 'Tous les chantiers', '#/vehicules': 'Flotte, affectations, contrôles', '#/habilitations': 'Matrice électrique et nucléaire', '#/temps': 'Heures par mois, site et chantier', '#/sites': 'Tous les sites et leurs indicateurs', '#/documents': 'Bibliothèque technique et sécurité', '#/courriers': 'Envois, réceptions et accusés', '#/maintenance': 'Maintenances, contrôles, signalements' };
+  const items = navItems().filter(([href]) => !['#/', '#/chantiers', '#/planning', '#/scanner'].includes(href));
+  v.innerHTML = `<div class="head"><h1>Plus</h1><span class="muted small">${esc(S.me.name)} · ${esc(ROLE_LABEL[S.me.role])}</span></div>
+  <div class="grid g2">
+    <div class="card"><h2>${ICON.menu} Toutes les sections</h2>
+      <div class="tiles" style="margin-top:.8rem">${items.map(([href, ic, lab]) => `<a href="${href}">${ICON[ic]}<span>${esc(lab)}</span>${DESCR[href] ? `<span class="muted small" style="font-weight:500">${esc(DESCR[href])}</span>` : ''}</a>`).join('')}</div>
+    </div>
+    <div class="card"><h2>${ICON.user} Mon compte</h2>
+      <div class="list" style="margin-top:.5rem">
+        <a class="item" href="#/profil" style="text-decoration:none;color:inherit"><span><b>${esc(S.me.name)}</b><br><span class="muted small">${esc(ROLE_LABEL[S.me.role])}</span></span><span class="pill">Profil</span></a>
+        <div class="item"><span><b>Version</b><br><span class="muted small">Application de gestion MIMOUNI</span></span></div>
+        <div class="item"><span><b>Connexion</b><br><span class="muted small" data-net-label>En ligne</span></span><span class="dot" data-net-dot></span></div>
+      </div>
+      <button class="btn bigbtn" id="plus-logout" style="margin-top:1rem">${ICON.logout} Se déconnecter</button>
+    </div>
+  </div>`;
+  const b = $('#plus-logout'); if (b) b.onclick = () => logout();
+  paintStatus();
+};
+
+// ---------------- RGPD et outils DPO ----------------
+const rgpdDate = (d) => (d ? fmtD(d) : '–');
+ROUTES.rgpd = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>Le registre RGPD est réservé à l\'administrateur / DPO.</p></div>'; return; }
+  let treatments = [], requests = [], settings = { dpo: {}, processors: [] };
+  try {
+    [treatments, requests, settings] = await Promise.all([
+      api('GET', 'rgpd/treatments'), api('GET', 'rgpd/requests'), api('GET', 'rgpd/settings'),
+    ]);
+  } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+
+  const today = todayISO();
+  const warnsOf = (t) => {
+    const w = [];
+    if (!t.reviewAt) w.push('Revue non planifiée');
+    else if (t.reviewAt < today) w.push('Revue en retard');
+    if (t.risk === 'Élevé' && !t.aipd) w.push('AIPD à réaliser');
+    if (/hors\s*ue|etats?-unis|usa|inde|chine/i.test(t.transfers || '')) w.push('Transfert hors UE');
+    if (!t.owner) w.push('Responsable non désigné');
+    return w;
+  };
+  const lateReq = (r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status) && r.dueAt && r.dueAt < today;
+  const openReq = requests.filter((r) => !['Traitée', 'Refusée', 'Clôturée'].includes(r.status));
+  const warnList = treatments.map((t) => ({ t, w: warnsOf(t) })).filter((x) => x.w.length);
+  const dpo = settings.dpo || {};
+  const processors = settings.processors || [];
+
+  v.innerHTML = `<div class="head">
+    <div><h1>Registre RGPD &amp; outils DPO <span class="muted small">(${treatments.length} traitements · ${requests.length} demandes)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Registre des activités de traitement (article 30), demandes d'exercice de droits et suivi des sous-traitants. Registre interne : à faire valider par votre conseil juridique.</p></div>
+    <div class="row"><button class="btn" id="rgpd-export">${ICON.doc} Export du registre</button><button class="btn primary" id="rgpd-new">${ICON.plus} Nouveau traitement</button></div>
+  </div>
+  <div class="grid g4 section">
+    ${kpi(treatments.filter((t) => t.status === 'Actif').length, 'Traitements actifs', '', '', { icon: 'shield', sub: `${processors.length} sous-traitants déclarés` })}
+    ${kpi(warnList.length, 'Points de vigilance', warnList.length ? 'warn' : 'ok', '', { icon: 'alert', sub: 'Revues, AIPD, transferts' })}
+    ${kpi(openReq.length, 'Demandes en cours', openReq.length ? 'warn' : 'ok', '', { icon: 'users', sub: 'Délai de réponse : 1 mois' })}
+    ${kpi(openReq.filter(lateReq).length, 'Demandes en retard', openReq.some(lateReq) ? 'red' : 'ok', '', { icon: 'clock', sub: 'Échéance dépassée' })}
+  </div>
+
+  <div class="card section">
+    <div class="head"><h2>${ICON.shield} Registre des traitements</h2><span class="muted small">Un traitement est archivé, jamais supprimé.</span></div>
+    <div class="table-wrap"><table data-sort><thead><tr><th>Traitement</th><th>Base légale</th><th>Personnes</th><th>Conservation</th><th>Risque</th><th>Revue</th><th>Statut</th><th>Vigilance</th><th data-nosort></th></tr></thead><tbody>
+    ${treatments.map((t) => `<tr>
+      <td><b>${esc(t.name)}</b><br><span class="muted small">${esc(t.purpose).slice(0, 90)}</span></td>
+      <td class="small">${esc(t.base || '–')}</td>
+      <td class="small">${esc(t.subjects || '–')}</td>
+      <td class="small">${esc(t.retention || '–')}</td>
+      <td>${`<span class="pill ${t.risk === 'Élevé' ? 'red' : t.risk === 'Moyen' ? 'orange' : 'green'}">${esc(t.risk || 'Faible')}</span>`}</td>
+      <td class="small">${rgpdDate(t.reviewAt)}${t.reviewAt && t.reviewAt < today ? ' <span class="pill red">retard</span>' : ''}</td>
+      <td>${`<span class="pill ${t.status === 'Actif' ? 'green' : t.status === 'À réviser' ? 'orange' : ''}">${esc(t.status)}</span>`}</td>
+      <td class="small">${warnsOf(t).map((w) => `<span class="pill orange">${esc(w)}</span>`).join(' ') || '<span class="pill green">À jour</span>'}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-rgpd-edit="${esc(t.id)}">Ouvrir</button><button class="btn sm" data-rgpd-review="${esc(t.id)}">Revue</button></div></td>
+    </tr>`).join('') || `<tr><td colspan="9"><div class="empty">Aucun traitement au registre. Commencez par les plus évidents : paie, pointage, habilitations, dosage, vidéosurveillance.</div></td></tr>`}
+    </tbody></table></div>
+  </div>
+
+  <div class="grid g23 section">
+    <div class="card">
+      <div class="head"><h2>${ICON.users} Demandes d'exercice de droits</h2><button class="btn primary sm" id="rgpd-req-new">+ Enregistrer une demande</button></div>
+      <div class="table-wrap"><table data-sort><thead><tr><th>Reçue</th><th>Type</th><th>Personne</th><th>Échéance</th><th>Statut</th><th>Décision</th><th data-nosort></th></tr></thead><tbody>
+      ${requests.map((r) => `<tr>
+        <td class="small">${rgpdDate(r.receivedAt)}</td><td><b>${esc(r.type)}</b></td><td class="small">${esc(r.person)}${r.personRef ? `<br><span class="muted small">${esc(r.personRef)}</span>` : ''}</td>
+        <td class="small">${rgpdDate(r.dueAt)}${lateReq(r) ? ' <span class="pill red">en retard</span>' : (!['Traitée', 'Refusée', 'Clôturée'].includes(r.status) ? (r.dueAt ? ' <span class="pill orange">J-' + daysUntil(r.dueAt) + '</span>' : ' <span class="pill orange">Échéance à définir</span>') : '')}</td>
+        <td>${`<span class="pill ${['Traitée', 'Clôturée'].includes(r.status) ? 'green' : r.status === 'Refusée' ? 'red' : 'orange'}">${esc(r.status)}</span>`}</td>
+        <td class="small">${esc(r.decision || '–')}</td>
+        <td><button class="btn sm" data-rgpd-req="${esc(r.id)}">Traiter</button></td>
+      </tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucune demande enregistrée.</div></td></tr>`}
+      </tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>${ICON.user} Délégué à la protection des données</h2>
+      <table style="margin-top:.5rem"><tr><th>DPO</th><td>${dpo.name ? esc(dpo.name) : '<span class="muted">Non désigné</span>'}</td></tr>
+      <tr><th>Contact</th><td>${dpo.email ? esc(dpo.email) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Relais interne</th><td>${dpo.delegateName ? esc(dpo.delegateName) : '<span class="muted">–</span>'}</td></tr>
+      <tr><th>Autorité de contrôle</th><td>${esc(dpo.supervisoryAuthority || 'CNIL')}</td></tr></table>
+      <button class="btn" id="rgpd-dpo" style="margin-top:.6rem">Modifier les coordonnées et sous-traitants</button>
+      <p class="muted small" style="margin-top:.6rem">Sous-traitants (article 28) : ${processors.length ? processors.map((p) => esc(p.name) + (p.country ? ' (' + esc(p.country) + ')' : '')).join(' · ') : '<span class="muted">aucun déclaré</span>'}</p>
+    </div>
+  </div>`;
+
+  const tOpen = (t) => formModal({
+    title: t ? 'Traitement : ' + t.name : 'Nouveau traitement',
+    intro: '<p class="muted small">Renseignez la finalité, la base légale, les données et la durée de conservation. Une AIPD est nécessaire pour les traitements à risque élevé.</p>',
+    fields: [
+      { name: 'name', label: 'Nom du traitement', required: true, value: t?.name, placeholder: 'Paie et gestion du personnel' },
+      { name: 'purpose', label: 'Finalité (pourquoi ces données ?)', type: 'textarea', required: true, value: t?.purpose },
+      { name: 'base', label: 'Base légale', type: 'select', options: ['Contrat de travail', 'Obligation légale', 'Intérêt légitime', 'Consentement', 'Mission d\'intérêt public', 'Exécution d\'un contrat'], value: t?.base || 'Obligation légale' },
+      { name: 'subjects', label: 'Personnes concernées', value: t?.subjects, placeholder: 'Salariés, intérimaires, sous-traitants' },
+      { name: 'categories', label: 'Catégories de données', type: 'textarea', value: t?.categories, placeholder: 'Identité, coordonnées, contrat, pointage, habilitations' },
+      { name: 'recipients', label: 'Destinataires internes / externes', value: t?.recipients },
+      { name: 'processors', label: 'Sous-traitants (noms)', value: t?.processors, placeholder: 'Hébergeur, cabinet comptable' },
+      { name: 'retention', label: 'Durée de conservation', required: true, value: t?.retention, placeholder: '5 ans après la fin du contrat' },
+      { name: 'security', label: 'Mesures de sécurité', type: 'textarea', value: t?.security, placeholder: 'Comptes nominatifs, droits par rôle, journalisation, sauvegardes, chiffrement en transit' },
+      { name: 'transfers', label: 'Transferts hors Union européenne', value: t?.transfers },
+      { name: 'risk', label: 'Niveau de risque', type: 'select', options: ['Faible', 'Moyen', 'Élevé'], value: t?.risk || 'Faible' },
+      { name: 'aipd', label: 'Analyse d\'impact (AIPD) réalisée', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: t?.aipd ? '1' : '0' },
+      { name: 'owner', label: 'Responsable du traitement / DPO', value: t?.owner },
+      { name: 'reviewAt', label: 'Prochaine revue', type: 'date', value: t?.reviewAt },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Actif', 'À réviser', 'Archivé'], value: t?.status || 'Actif' },
+    ],
+    submitLabel: t ? 'Enregistrer' : 'Créer le traitement',
+    onSubmit: async (vals) => {
+      if (t) await api('PUT', 'rgpd/treatments/' + t.id, vals);
+      else await api('POST', 'rgpd/treatments', vals);
+      toast(t ? 'Traitement mis à jour' : 'Traitement ajouté au registre');
+      await render();
+    },
+  });
+  const rOpen = (r) => formModal({
+    title: r ? 'Demande de ' + r.type + ' – ' + r.person : 'Enregistrer une demande de droits',
+    intro: '<p class="muted small">Toute demande doit être traitée dans un délai d\'un mois. La décision et sa justification sont conservées.</p>',
+    fields: [
+      { name: 'type', label: 'Type de demande', type: 'select', options: ['Accès', 'Rectification', 'Effacement', 'Limitation', 'Opposition', 'Portabilité'], value: r?.type || 'Accès' },
+      { name: 'person', label: 'Personne concernée (nom ou référence)', required: true, value: r?.person },
+      { name: 'personRef', label: 'Référence interne (identifiant, fiche)', value: r?.personRef },
+      { name: 'channel', label: 'Reçue par', type: 'select', options: ['Email', 'Courrier', 'Téléphone', 'Sur place', 'Formulaire'], value: r?.channel || 'Email' },
+      { name: 'receivedAt', label: 'Date de réception', type: 'date', value: r?.receivedAt || todayISO() },
+      { name: 'status', label: 'Statut', type: 'select', options: ['Reçue', 'En cours', 'Traitée', 'Refusée', 'Clôturée'], value: r?.status || 'Reçue' },
+      { name: 'decision', label: 'Décision / réponse apportée', type: 'textarea', value: r?.decision },
+      { name: 'proof', label: 'Preuve (référence du courrier, capture, export)', value: r?.proof },
+      { name: 'notes', label: 'Notes internes', type: 'textarea', value: r?.notes },
+    ],
+    submitLabel: r ? 'Mettre à jour' : 'Enregistrer la demande',
+    onSubmit: async (vals) => {
+      if (r) await api('PUT', 'rgpd/requests/' + r.id, vals);
+      else await api('POST', 'rgpd/requests', vals);
+      toast(r ? 'Demande mise à jour' : 'Demande enregistrée');
+      await render();
+    },
+  });
+
+  const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
+  $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
+  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
+    b.disabled = true;
+    try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
+    catch (err) { toast(err.message || 'Revue impossible'); b.disabled = false; }
+  }));
+  const nq = $('#rgpd-req-new', v); if (nq) nq.onclick = () => rOpen(null);
+  $$('[data-rgpd-req]', v).forEach((b) => (b.onclick = () => { const r = requests.find((x) => x.id === b.dataset.rgpdReq); if (r) rOpen(r); }));
+  $('#rgpd-dpo', v).onclick = () => {
+    const box = document.createElement('div');
+    box.innerHTML = (processors.length ? processors : [{ name: '', purpose: '', country: '', guarantee: '' }]).map((p, i) => `<div class="proc" data-i="${i}" style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.5rem">
+      <input class="inp" data-p="name" placeholder="Nom du sous-traitant" value="${esc(p.name || '')}">
+      <input class="inp" data-p="purpose" placeholder="Prestation" value="${esc(p.purpose || '')}">
+      <input class="inp" data-p="country" placeholder="Pays d'hébergement" value="${esc(p.country || '')}">
+      <input class="inp" data-p="guarantee" placeholder="Garanties (contrat, clauses types)" value="${esc(p.guarantee || '')}">
+    </div>`).join('');
+    modal(`<h2>DPO et sous-traitants</h2><form id="dpo-form">
+      <label class="f">Nom du DPO<input name="name" value="${esc(dpo.name || '')}"></label>
+      <label class="f">Email du DPO<input name="email" type="email" value="${esc(dpo.email || '')}"></label>
+      <label class="f">Téléphone<input name="phone" value="${esc(dpo.phone || '')}"></label>
+      <label class="f">Adresse<input name="address" value="${esc(dpo.address || '')}"></label>
+      <label class="f">Relais interne (nom)<input name="delegateName" value="${esc(dpo.delegateName || '')}"></label>
+      <label class="f">Email du relais<input name="delegateEmail" type="email" value="${esc(dpo.delegateEmail || '')}"></label>
+      <label class="f">Autorité de contrôle<input name="supervisoryAuthority" value="${esc(dpo.supervisoryAuthority || 'CNIL')}"></label>
+      <label class="f">Lien vers le registre publié (facultatif)<input name="registryUrl" value="${esc(dpo.registryUrl || '')}"></label>
+      <div class="f"><b class="small">Sous-traitants (article 28)</b>${box.innerHTML}</div>
+      <p class="small muted">Un sous-traitant doit offrir des garanties suffisantes : contrat écrit, sécurité, confidentialité, assistance et restitution/suppression des données.</p>
+      <p class="err" data-err></p>
+      <div class="actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
+    </form>`, (root, close) => {
+      $('#dpo-form', root).onsubmit = async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const dpoNext = {}; ['name', 'email', 'phone', 'address', 'delegateName', 'delegateEmail', 'supervisoryAuthority', 'registryUrl'].forEach((k) => { dpoNext[k] = f.elements[k].value.trim(); });
+        const list = $$('.proc', f).map((row) => { const o = {}; $$('[data-p]', row).forEach((i) => { o[i.dataset.p] = i.value.trim(); }); return o; }).filter((p) => p.name);
+        const submit = f.querySelector('[type=submit]'); if (submit) submit.disabled = true;
+        try { await api('PUT', 'rgpd/settings', { dpo: dpoNext, processors: list }); toast('Coordonnées DPO enregistrées'); close(); render(); }
+        catch (err) { $('[data-err]', root).textContent = err.message; if (submit) submit.disabled = false; }
+      };
+    });
+  };
+  $('#rgpd-export', v).onclick = async () => {
+    const btn = $('#rgpd-export', v); btn.disabled = true;
+    try {
+    const data = await api('GET', 'rgpd/export');
+    download('registre-rgpd-' + todayISO() + '.json', new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const rows = [['Traitement', 'Finalité', 'Base légale', 'Personnes', 'Données', 'Destinataires', 'Sous-traitants', 'Conservation', 'Sécurité', 'Transferts', 'Risque', 'AIPD', 'Responsable', 'Revue', 'Statut']];
+    treatments.forEach((t) => rows.push([t.name, t.purpose, t.base, t.subjects, t.categories, t.recipients, t.processors, t.retention, t.security, t.transfers, t.risk, t.aipd ? 'Oui' : 'Non', t.owner, t.reviewAt, t.status]));
+    download('registre-traitements-' + todayISO() + '.csv', new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast('Registre exporté (JSON et CSV)');
+    } catch (err) { toast(err.message || 'Export impossible'); } finally { btn.disabled = false; }
+  };
+  sortableTables(v);
+};
+
+// ---------------- Délégation d'accès par lien ----------------
+ROUTES.partages = async (v) => {
+  if (isTech()) { v.innerHTML = '<div class="card"><p>Les liens de délégation sont réservés à l\'encadrement.</p></div>'; return; }
+  let shares = [];
+  try { shares = await api('GET', 'shares'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const today = todayISO();
+  const state = (s) => s.revokedAt ? 'Révoqué' : (s.expiresAt && s.expiresAt < today ? 'Expiré' : (s.maxUses && s.uses >= s.maxUses ? 'Épuisé' : 'Actif'));
+  const active = shares.filter((s) => state(s) === 'Actif').length;
+  v.innerHTML = `<div class="head"><div><h1>Délégation d'accès par lien</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Un lien donne accès à une seule fiche, en lecture seule, avec une durée et un nombre d'ouvertures limités. Aucun compte n'est créé et le lien se révoque à tout moment.</p></div>
+    <button class="btn primary" id="share-new">${ICON.plus} Créer un lien</button></div>
+  <div class="grid g4 section">
+    ${kpi(shares.length, 'Liens créés', '', '', { icon: 'send', sub: 'Toutes périodes' })}
+    ${kpi(active, 'Liens actifs', active ? 'ok' : '', '', { icon: 'check', sub: 'Utilisables maintenant' })}
+    ${kpi(shares.reduce((n, s) => n + (s.uses || 0), 0), 'Ouvertures', '', '', { icon: 'activity', sub: 'Consultations par lien' })}
+    ${kpi(shares.filter((s) => s.revokedAt).length, 'Révoqués', '', '', { icon: 'shield', sub: 'Accès coupés' })}
+  </div>
+  <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Fiche</th><th>Destinataire</th><th>Créé le</th><th>Expire le</th><th>Ouvertures</th><th>État</th><th data-nosort></th></tr></thead><tbody>
+  ${shares.map((s) => `<tr><td><b>${esc(s.label)}</b><br><span class="muted small">${esc(s.resource)} · ${esc(s.resourceId)}</span></td>
+    <td class="small">${esc(s.recipient || '–')}${s.note ? `<br><span class="muted small">${esc(s.note)}</span>` : ''}</td>
+    <td class="small">${fmtDT(s.createdAt)}</td><td class="small">${rgpdDate(s.expiresAt)}</td>
+    <td class="small">${s.uses || 0} / ${s.maxUses || '∞'}</td>
+    <td>${`<span class="pill ${state(s) === 'Actif' ? 'green' : state(s) === 'Révoqué' ? 'red' : 'orange'}">${state(s)}</span>`}</td>
+    <td><div class="row" style="gap:.3rem"><button class="btn sm" data-copy="${esc(s.token)}">Copier</button><button class="btn sm" data-open="${esc(s.token)}">Ouvrir</button>${!s.revokedAt ? `<button class="btn sm" data-revoke="${esc(s.token)}">Révoquer</button>` : ''}</div></td></tr>`).join('') || `<tr><td colspan="7"><div class="empty">Aucun lien. Créez-en un pour transmettre une fiche à un client, un exploitant ou un contrôleur sans lui donner de compte.</div></td></tr>`}
+  </tbody></table></div></div>`;
+
+  const linkOf = (t) => location.origin + '/partage?t=' + encodeURIComponent(t);
+  const copy = async (t) => {
+    const url = linkOf(t);
+    try { await navigator.clipboard.writeText(url); toast('Lien copié : ' + url, 6000); }
+    catch { modal(`<h2>Lien de délégation</h2><p class="small">Copiez ce lien et transmettez-le au destinataire :</p><input class="inp" value="${esc(url)}" readonly onclick="this.select()">`); }
+  };
+  const newShare = async () => {
+    let equipment = [], chantiers = [], documents = [];
+    try {
+      [equipment, chantiers, documents] = await Promise.all([
+        api('GET', 'equipment').catch(() => DF().equipment || []),
+        Promise.resolve(DF().chantiers || []),
+        Promise.resolve(DF().documents || []),
+      ]);
+    } catch { /* */ }
+    const options = [
+      ...((chantiers || []).map((c) => ['chantier:' + c.id, 'Chantier — ' + c.name])),
+      ...((equipment || []).map((e) => ['equipement:' + e.id, 'Équipement — ' + e.name + ' (' + e.id + ')'])),
+      ...((documents || []).map((d) => ['document:' + d.id, 'Document — ' + d.title + (d.ref ? ' (' + d.ref + ')' : '')])),
+    ];
+    if (!options.length) { toast('Aucune fiche disponible à partager. Ajoutez d’abord un chantier, un équipement ou un document.'); return; }
+    formModal({
+      title: 'Créer un lien de délégation',
+      intro: '<p class="muted small">Le destinataire voit uniquement la fiche choisie, sans données personnelles sensibles ni montants. Le lien expire et se révoque.</p>',
+      fields: [
+        { name: 'fiche', label: 'Fiche à partager', type: 'select', options, required: true },
+        { name: 'recipient', label: 'Destinataire (nom / organisme)', value: '', placeholder: 'Client, exploitant réseau, contrôleur…' },
+        { name: 'days', label: 'Durée de validité (jours)', type: 'number', min: 1, max: 365, value: 7 },
+        { name: 'maxUses', label: 'Nombre maximum d\'ouvertures', type: 'number', min: 1, max: 500, value: 25 },
+        { name: 'note', label: 'Message pour le destinataire', type: 'textarea' },
+      ],
+      submitLabel: 'Créer le lien',
+      onSubmit: async (vals) => {
+        const [resource, resourceId] = String(vals.fiche).split(':');
+        const r = await api('POST', 'shares', { resource, resourceId, recipient: vals.recipient, days: vals.days, maxUses: vals.maxUses, note: vals.note });
+        await copy(r.token); render();
+      },
+    });
+  };
+  $('#share-new', v).onclick = newShare;
+  $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
+  $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
+  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
+    b.disabled = true;
+    try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
+    catch (err) { toast(err.message || 'Révocation impossible'); b.disabled = false; }
+  }));
+  sortableTables(v);
+};
+
+// ---------------- Stockage et synchronisation ----------------
+ROUTES.stockage = async (v) => {
+  let est = null;
+  try { est = await navigator.storage.estimate(); } catch { est = null; }
+  let cachesCount = 0, cacheBytes = 0;
+  try {
+    const names = await caches.keys();
+    cachesCount = names.length;
+    for (const n of names) { const c = await caches.open(n); const keys = await c.keys(); cacheBytes += keys.length; }
+  } catch { /* */ }
+  let server = null;
+  if (isAdmin()) { try { server = await api('GET', 'stats/storage'); } catch { server = null; } }
+  const mb = (b) => b == null ? '–' : (b > 1048576 ? (b / 1048576).toFixed(1) + ' Mo' : Math.round(b / 1024) + ' Ko');
+  const used = est ? est.usage : null, quota = est ? est.quota : null;
+  const pct = used && quota ? Math.min(100, (used / quota) * 100) : 0;
+  const queue = S.queue || [];
+  const last = S.lastSync ? fmtDT(S.lastSync) : '–';
+  const top = server ? Object.entries(server.collections || {}).sort((a, b) => (b[1]?.bytes || 0) - (a[1]?.bytes || 0)).slice(0, 8) : [];
+  v.innerHTML = `<div class="head"><div><h1>Stockage et synchronisation</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Ce que l'appareil garde hors ligne, ce qui attend l'envoi et ce que le serveur contient réellement.</p></div>
+    <button class="btn primary" id="sync-now">${ICON.activity} Synchroniser maintenant</button></div>
+  <div class="grid g4 section">
+    ${kpi(mb(used), 'Données locales', pct > 85 ? 'warn' : '', '', { icon: 'box', sub: quota ? 'sur ' + mb(quota) + ' disponibles' : 'estimation indisponible' })}
+    ${kpi(queue.length, 'En attente d\'envoi', queue.length ? 'warn' : 'ok', '', { icon: 'clock', sub: queue.length ? 'Hors ligne ou non confirmé' : 'Tout est envoyé' })}
+    ${kpi((S.rejected || []).length, 'Envois refusés', (S.rejected || []).length ? 'red' : 'ok', '#/envois', { icon: 'alert', sub: 'À vérifier un par un' })}
+    ${kpi(server ? server.totalRecords : '–', 'Fiches sur le serveur', '', '', { icon: 'globe', sub: server ? mb(server.totalBytes) + ' de données' : 'Réservé à l\'administrateur' })}
+  </div>
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.box} Espace de l'appareil</h2>
+      <p class="muted small" style="margin:-.3rem 0 .9rem">Cache de l'application, copies hors ligne et file d'attente.</p>
+      <div class="bar" style="height:10px;background:#E8EEF7;border-radius:99px;overflow:hidden"><div style="height:100%;width:${pct.toFixed(1)}%;background:${pct > 85 ? '#E11D48' : '#2563EB'}"></div></div>
+      <p class="small" style="margin:.5rem 0 0">${used != null ? mb(used) + ' utilisés (' + pct.toFixed(1) + ' % du quota)' : 'Le navigateur ne fournit pas d\'estimation.'}</p>
+      <table style="margin-top:.8rem"><tr><th>Dernière synchronisation</th><td>${esc(last)}</td></tr>
+      <tr><th>File d'attente</th><td>${queue.length} action${queue.length > 1 ? 's' : ''}</td></tr>
+      <tr><th>Envois refusés</th><td>${(S.rejected || []).length}</td></tr>
+      <tr><th>Cache service worker</th><td>${cachesCount} espace${cachesCount > 1 ? 's' : ''} · ${cacheBytes} ressources</td></tr>
+      <tr><th>Mode</th><td>${navigator.onLine ? 'En ligne' : 'Hors ligne'}</td></tr></table>
+      <div class="row" style="margin-top:.8rem"><button class="btn" id="queue-detail">Voir la file d'attente</button><button class="btn" id="clear-local">Vider la copie locale</button></div>
+      <p class="muted small" style="margin-top:.6rem">La copie locale sert uniquement au hors ligne. La vider ne supprime aucune donnée du serveur ; reconnectez-vous pour la reconstituer.</p>
+    </div>
+    <div class="card"><h2>${ICON.globe} Volumétrie serveur</h2>
+      ${server ? `<p class="muted small" style="margin:-.3rem 0 .9rem">Mesurée le ${fmtDT(server.checkedAt)} : ${server.totalRecords} fiches, ${mb(server.totalBytes)}, ${server.historyEntries} entrées d'historique, ${server.photos} photos, ${server.backups} sauvegardes.</p>
+      <div class="list">${top.map(([c, x]) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(c)}</b><br><span class="muted small">${x.count} fiche${x.count > 1 ? 's' : ''}</span></span><span class="small">${mb(x.bytes)}</span></div>`).join('')}</div>
+      <p class="muted small">Les photos et l'historique sont stockés séparément, une clé par élément.</p>` : `<div class="empty">${ICON.shield}Les volumes détaillés sont visibles par l'administrateur.</div>`}
+    </div>
+  </div>`;
+  $('#sync-now', v).onclick = async () => {
+    if (!navigator.onLine) return toast('Hors ligne : la synchronisation reprendra à la reconnexion.');
+    const btn = $('#sync-now', v); btn.disabled = true;
+    try { await sendQueue(); await refresh(); toast('Synchronisation effectuée'); }
+    catch (err) { toast(err.message || 'Synchronisation impossible'); }
+    finally { btn.disabled = false; }
+  };
+  $('#clear-local', v).onclick = async () => {
+    if (!(await confirmBox('Vider la copie locale (cache de l\'appareil) ? Aucune donnée du serveur n\'est supprimée. Les actions en attente seront perdues : vérifiez qu\'il n\'y en a pas.', 'Vider la copie locale'))) return;
+    if ((S.queue || []).length) return toast('Des actions sont encore en attente : envoyez-les avant de vider.');
+    try {
+      await idb.clear();
+      try { const names = await caches.keys(); await Promise.all(names.map((n) => caches.delete(n))); } catch { /* Cache API indisponible */ }
+      toast('Copie locale vidée'); await refresh();
+    } catch (err) { toast(err.message || 'Impossible de vider la copie locale'); }
+  };
+  const qd = $('#queue-detail', v); if (qd) qd.onclick = () => modal(`<h2>File d'attente</h2>${queue.length ? `<div class="list">${queue.map((q) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(q.label || q.path)}</b><br><span class="muted small">${esc(q.method)} ${esc(q.path)} · ${fmtDT(q.at)}</span></span></div>`).join('')}</div>` : '<p class="muted">Aucune action en attente.</p>'}<div class="actions"><button class="btn" data-close>Fermer</button></div>`);
+  paintStatus();
+};
+
+// ---------------- Notifications email (carte des réglages) ----------------
+async function mountNotifCard(slot) {
+  let data = null;
+  try { data = await api('GET', 'notifications'); } catch (e) { slot.innerHTML = `<h2>${ICON.bell} Notifications email</h2><p class="err">${esc(e.message)}</p>`; return; }
+  const s = data.settings;
+  const last = (data.outbox || [])[0];
+  const stPill = (st) => `<span class="pill ${st === 'envoyé' ? 'green' : st === 'échec' ? 'red' : 'orange'}">${esc(st || '–')}</span>`;
+  slot.innerHTML = `<div class="head"><h2>${ICON.bell} Notifications email</h2>${stPill(data.configured ? (s.enabled ? 'activé' : 'prêt') : 'clé absente')}</div>
+    <p class="muted small">Synthèse quotidienne des alertes (habilitations, documents, maintenances, courriers, stocks, sauvegardes) envoyée aux destinataires choisis.</p>
+    <table><tr><th>État</th><td>${s.enabled ? '<span class="pill green">Activé</span>' : '<span class="pill">Désactivé</span>'} ${data.configured ? '' : '<span class="pill orange">RESEND_API_KEY absente : les messages sont enregistrés mais pas envoyés</span>'}</td></tr>
+    <tr><th>Destinataires</th><td>${s.recipients.length ? s.recipients.map(esc).join('<br>') : '<span class="muted">Aucun</span>'}</td></tr>
+    <tr><th>Expéditeur</th><td class="small">${esc(s.from || '–')}</td></tr>
+    <tr><th>Dernière synthèse</th><td class="small">${s.lastSentAt ? fmtDT(s.lastSentAt) + ' · ' + esc(s.lastStatus || '') : '–'}</td></tr></table>
+    <div class="row" style="margin-top:.6rem"><button class="btn" id="notif-conf">Configurer</button><button class="btn" id="notif-test">Envoyer un test</button><button class="btn dark" id="notif-digest">Envoyer la synthèse</button></div>
+    ${last ? `<p class="muted small" style="margin-top:.6rem">Dernier message : ${esc(last.subject)} — ${stPill(last.status)}${last.error ? ' · ' + esc(last.error) : ''}</p>` : ''}`;
+  $('#notif-conf', slot).onclick = () => formModal({
+    title: 'Notifications email',
+    intro: '<p class="muted small">L\'envoi utilise Resend. Sans clé API, rien n\'est envoyé : la synthèse reste consultable dans la boîte d\'envoi.</p>',
+    fields: [
+      { name: 'enabled', label: 'Synthèse quotidienne', type: 'select', options: [['0', 'Désactivée'], ['1', 'Activée']], value: s.enabled ? '1' : '0' },
+      { name: 'from', label: 'Expéditeur', value: s.from, placeholder: 'MIMOUNI Gestion <gestion@votre-domaine.fr>' },
+      { name: 'recipients', label: 'Destinataires (séparés par des virgules)', type: 'textarea', value: (s.recipients || []).join(', ') },
+      { name: 'hHab', label: 'Habilitations : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.habilitations },
+      { name: 'hDoc', label: 'Documents : prévenir X jours avant la revue', type: 'number', min: 0, max: 365, value: s.horizon.documents },
+      { name: 'hMnt', label: 'Maintenances : prévenir X jours avant', type: 'number', min: 0, max: 365, value: s.horizon.maintenances },
+      { name: 'aHab', label: 'Inclure les habilitations', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.habilitations ? '1' : '0' },
+      { name: 'aDoc', label: 'Inclure la documentation', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.documents ? '1' : '0' },
+      { name: 'aMnt', label: 'Inclure les maintenances', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.maintenances ? '1' : '0' },
+      { name: 'aFlow', label: 'Inclure les courriers', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.courriers ? '1' : '0' },
+      { name: 'aStock', label: 'Inclure les stocks', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.stocks ? '1' : '0' },
+      { name: 'aBackup', label: 'Inclure les sauvegardes', type: 'select', options: [['0', 'Non'], ['1', 'Oui']], value: s.alerts.sauvegardes ? '1' : '0' },
+    ],
+    submitLabel: 'Enregistrer',
+    onSubmit: async (vals) => {
+      await api('PUT', 'notifications', {
+        enabled: vals.enabled === '1', from: vals.from, recipients: vals.recipients,
+        horizon: { habilitations: Number(vals.hHab), documents: Number(vals.hDoc), maintenances: Number(vals.hMnt) },
+        alerts: { habilitations: vals.aHab === '1', documents: vals.aDoc === '1', maintenances: vals.aMnt === '1', courriers: vals.aFlow === '1', stocks: vals.aStock === '1', sauvegardes: vals.aBackup === '1' },
+      });
+      toast('Réglages de notifications enregistrés'); mountNotifCard(slot);
+    },
+  });
+  $('#notif-test', slot).onclick = async () => {
+    const btn = $('#notif-test', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/test', {});
+      toast(r.status === 'envoyé' ? 'Message de test envoyé à ' + r.to : 'Test non envoyé : ' + (r.error || r.status), 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi du test impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+  $('#notif-digest', slot).onclick = async () => {
+    const btn = $('#notif-digest', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/digest', {});
+      toast('Synthèse : ' + (r.status || '') + ' — ' + (r.total ?? 0) + ' point(s)', 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi de la synthèse impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+}
+
+// ---------------- Page publique d'un lien de délégation ----------------
+async function tryPublicShare() {
+  if (!/^\/partage\/?$/.test(location.pathname)) return false;
+  const app = $('#app');
+  const token = new URLSearchParams(location.search).get('t') || '';
+  const shell = (html) => { app.innerHTML = `<div style="max-width:900px;margin:0 auto;padding:1.2rem">${html}</div>`; };
+  if (!token) { shell(`<div class="card"><h1>Lien incomplet</h1><p>Ce lien ne contient pas de jeton. Demandez un nouveau lien à votre interlocuteur.</p></div>`); return true; }
+  shell('<div class="card"><p>Chargement de la fiche…</p></div>');
+  try {
+    const r = await fetch('/api/public/share/' + encodeURIComponent(token));
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Lien indisponible.');
+    const p = d.payload || {};
+    const fields = (p.fields || []).map(([l, v]) => `<tr><th>${esc(l)}</th><td>${esc(v)}</td></tr>`).join('');
+    const tasks = (p.tasks || []).length ? `<div class="card section"><h2>Tâches en cours</h2><div class="table-wrap"><table><thead><tr><th>Tâche</th><th>Statut</th><th>Échéance</th></tr></thead><tbody>${p.tasks.map((t) => `<tr><td>${esc(t.title)}</td><td>${esc(t.status)}</td><td>${t.due ? esc(fmtD(t.due)) : '–'}</td></tr>`).join('')}</tbody></table></div></div>` : '';
+    const link = p.link ? `<p style="margin-top:.8rem"><a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier</a></p>` : '';
+    shell(`<div class="card section" style="display:flex;gap:.7rem;align-items:center"><span class="brand-mark" style="background:#0B2440;color:#fff;border-radius:10px;width:40px;height:40px;display:grid;place-items:center">${ICON.bolt}</span><div><b>MIMOUNI INDUSTRIEL ÉLECTRICITÉ</b><br><span class="muted small">Fiche transmise en lecture seule</span></div></div>
+      <div class="card section"><div class="head"><div><h1 style="margin-bottom:.2rem">${esc(p.title || d.label)}</h1><p class="muted small" style="margin:0">${esc(d.resource)} · référence ${esc(p.reference || '')}</p></div><span class="pill">Lecture seule</span></div>
+      ${d.recipient ? `<p class="small">Destinataire : <b>${esc(d.recipient)}</b></p>` : ''}
+      ${d.note ? `<div class="notice small">${esc(d.note)}</div>` : ''}
+      <div class="table-wrap"><table><tbody>${fields}</tbody></table></div>${link}</div>
+      ${tasks}
+      <div class="card section"><p class="muted small" style="margin:0">Lien créé le ${esc(fmtDT(d.createdAt))}, valable jusqu'au ${esc(fmtD(d.expiresAt))} · ${d.uses || 0} ouverture(s) sur ${d.maxUses || '∞'}. Aucune donnée personnelle sensible ni montant n'est transmis. Ce lien peut être révoqué à tout moment par son créateur.</p></div>`);
+    document.title = (p.title || 'Fiche partagée') + ' — MIMOUNI';
+  } catch (e) {
+    shell(`<div class="card section"><h1>Lien indisponible</h1><p>${esc(e.message)}</p><p class="muted small">Si le lien a expiré, demandez-en un nouveau à votre interlocuteur.</p></div>`);
+  }
+  return true;
+}
+
+function initAI() {
+  if (document.getElementById('ai-btn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'ai-btn';
+  btn.innerHTML = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8M8 14h5"/></svg>`;
+  btn.title = 'Assistant Grok';
+  btn.style.cssText = 'position:fixed;bottom:1.5rem;right:1.5rem;width:56px;height:56px;border-radius:50%;background:#2563EB;color:#fff;border:none;font-size:1.6rem;box-shadow:0 4px 16px rgba(37,99,235,0.35);z-index:90;cursor:pointer;';
+  document.body.appendChild(btn);
+  btn.onclick = openAI;
+  loadAIHistory();
+}
+let aiHistory = [];
+function loadAIHistory() {
+  try { aiHistory = JSON.parse(localStorage.getItem('mimouni_ai') || '[]'); } catch { aiHistory = []; }
+}
+function saveAIHistory() { localStorage.setItem('mimouni_ai', JSON.stringify(aiHistory.slice(-40))); }
+function openAI() {
+  if (document.querySelector('.ai-panel')) return;
+  const panel = document.createElement('div');
+  panel.className = 'ai-panel';
+  panel.style.cssText = 'position:fixed;bottom:5.2rem;right:1rem;width:min(370px,calc(100vw - 1.5rem));height:min(540px,76vh);background:#FFFFFF;border-radius:18px;box-shadow:0 24px 60px -20px rgba(8,24,49,.45);z-index:91;display:flex;flex-direction:column;overflow:hidden;border:1px solid #E4EAF3;';
+  panel.innerHTML = `
+    <div style="background:linear-gradient(135deg,#0B2440,#1D4ED8);color:#fff;padding:0.8rem 1rem;display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;font-size:0.95rem;letter-spacing:-.01em">Assistant MIMOUNI</span><button id="ai-close" style="background:none;border:none;color:#CBD5E1;font-size:1.3rem;cursor:pointer;line-height:1">×</button></div>
+    <div id="ai-msgs" style="flex:1;overflow-y:auto;padding:0.75rem;background:#F9FAFB"></div>
+    <div style="padding:0.5rem;border-top:1px solid #E5E7EB;display:flex;gap:0.35rem;align-items:center;background:#fff">
+      <button id="ai-mic" title="Parler" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg></button>
+      <input type="file" id="ai-photo" accept="image/*" capture="environment" style="display:none">
+      <button id="ai-cam" title="Photo" style="background:#F3F4F6;border:none;border-radius:8px;width:34px;height:34px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <input id="ai-input" placeholder="Écrivez votre message…" style="flex:1;padding:0.45rem 0.6rem;border:1px solid #D1D5DB;border-radius:8px;font-size:16px;min-width:0;outline:none">
+      <button id="ai-send" style="background:#2563EB;color:#fff;border:none;border-radius:8px;padding:0.45rem 0.7rem;font-size:0.82rem;font-weight:500;cursor:pointer;flex-shrink:0">Envoyer</button>
+    </div>`;
+  document.body.appendChild(panel);
+  document.getElementById('ai-close').onclick = () => panel.remove();
+  const send = (text) => {
+    const q = (text || document.getElementById('ai-input').value).trim(); if (!q) return;
+    document.getElementById('ai-input').value = '';
+    addMsg(q, true);
+    aiHistory.push({ role: 'user', text: q });
+    setTimeout(async () => {
+      const reply = await aiReply(q);
+      const actionMatch = reply.match(/ACTION:\s*(\{.*\})/s);
+      let display = reply.replace(/ACTION:\s*\{.*\}/s, '').trim();
+      addMsg(display || reply, false);
+      if (actionMatch) {
+        try {
+          const action = JSON.parse(actionMatch[1]);
+          const ok = confirm(`Confirmer l'action : ${JSON.stringify(action)} ?`);
+          if (ok) {
+            let result = 'Action non reconnue';
+            if (action.type === 'create_tech') {
+              const r = await api('POST', 'technicians', { firstName: action.firstName, lastName: action.lastName, position: action.position || 'Technicien', active: true });
+              result = 'Technicien créé : ' + r.id;
+            } else if (action.type === 'delete_tech') {
+              await api('DELETE', 'technicians/' + action.id);
+              result = 'Technicien supprimé';
+            } else if (action.type === 'create_chantier') {
+              const r = await api('POST', 'chantiers', { name: action.name, client: action.client || '', status: 'En préparation' });
+              result = 'Chantier créé : ' + r.id;
+            } else if (action.type === 'delete_chantier') {
+              await api('DELETE', 'chantiers/' + action.id);
+              result = 'Chantier supprimé';
+            }
+            addMsg('✅ ' + result, false);
+            await loadData(); render();
+          } else {
+            addMsg('Action annulée.', false);
+          }
+        } catch (e) { addMsg('Erreur action : ' + e.message, false); }
+      }
+      aiHistory.push({ role: 'assistant', text: display || reply });
+      saveAIHistory();
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(display || reply);
+        u.lang = 'fr-FR';
+        speechSynthesis.speak(u);
+      }
+    }, 300);
+  };
+  document.getElementById('ai-send').onclick = () => send();
+  document.getElementById('ai-input').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+  document.getElementById('ai-mic').onclick = () => {
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) { alert('Reconnaissance vocale non supportée sur ce navigateur.'); return; }
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new Rec();
+    rec.lang = 'fr-FR';
+    rec.onresult = (e) => send(e.results[0][0].transcript);
+    rec.start();
+  };
+  document.getElementById('ai-cam').onclick = () => document.getElementById('ai-photo').click();
+  document.getElementById('ai-photo').onchange = (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    addMsg('📷 Photo envoyée', true);
+    setTimeout(() => addMsg('J’ai bien reçu la photo. Pour l’instant je peux analyser les données textuelles de l’application. Dites-moi ce que vous voulez que je fasse avec cette image.', false), 400);
+  };
+  aiHistory.forEach(m => addMsg(m.text, m.role === 'user'));
+  if (!aiHistory.length) addMsg('Comment puis-je vous aider aujourd’hui ?', false);
+}
+function addMsg(text, me) {
+  const box = document.getElementById('ai-msgs');
+  if (!box) return;
+  const div = document.createElement('div');
+  div.style.cssText = `margin:0.25rem 0;padding:0.45rem 0.65rem;border-radius:12px;max-width:82%;white-space:pre-wrap;font-size:0.87rem;line-height:1.35;${me ? 'background:#2563EB;color:#fff;margin-left:auto' : 'background:#fff;color:#1F2937;border:1px solid #E5E7EB'}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+async function aiReply(q) {
+  const d = D();
+  const context = `Données actuelles : ${d.technicians.length} techniciens, ${d.chantiers.length} chantiers (${d.chantiers.filter(c => c.status === 'En cours').length} en cours), ${d.absences.length} absences.
+Techniciens : ${d.technicians.slice(0, 10).map(t => t.id + ':' + t.firstName + ' ' + t.lastName).join(', ')}
+Chantiers : ${d.chantiers.slice(0, 8).map(c => c.id + ':' + c.name).join(', ')}`;
+  try {
+    const r = await fetch('/api/groq', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [
+        { role: 'system', content: `Tu es l'assistant MIMOUNI INDUSTRIEL ÉLECTRICITÉ. Tu peux lire et proposer des modifications.
+Pour proposer une action, termine ta réponse par une ligne exacte :
+ACTION: {type, ...params}
+Types possibles :
+- {type:"create_tech", firstName, lastName, position}
+- {type:"delete_tech", id}
+- {type:"create_chantier", name, client}
+- {type:"delete_chantier", id}
+Sinon, réponds normalement en français.
+${context}` },
+        { role: 'user', content: q }
+      ] })
+    });
+    if (r.ok) {
+      const data = await r.json();
+      const content = data.choices?.[0]?.message?.content;
+      if (content) return content.trim();
+      return 'Réponse reçue mais vide. Détail : ' + JSON.stringify(data).slice(0, 200);
+    } else {
+      return 'Erreur API (' + r.status + ')';
+    }
+  } catch (e) {}
+  const low = q.toLowerCase();
+  if (low.includes('technicien') || low.includes('employé')) return `Vous avez ${d.technicians.length} techniciens.`;
+  if (low.includes('chantier')) return `Il y a ${d.chantiers.length} chantier(s).`;
+  return 'Je peux vous aider sur les techniciens, chantiers et absences.';
+}
+
+// ---------------- Étiquettes QR (génération et impression en lot) ----------------
+const ETQ_FORMATS = {
+  '24': { label: 'Planche A4 — 24 étiquettes (3 × 8)', cols: 3, rows: 8 },
+  '12': { label: 'Planche A4 — 12 étiquettes (2 × 6)', cols: 2, rows: 6 },
+  '6': { label: 'Planche A4 — 6 étiquettes (2 × 3)', cols: 2, rows: 3 },
+  '1': { label: 'Étiquette seule (50 × 30 mm)', cols: 1, rows: 1 },
+};
+ROUTES.etiquettes = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La génération des étiquettes QR est réservée à l\'administrateur.</p></div>'; return; }
+  const all = (DF().equipment || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const q = (PL.etqQ || '').toLowerCase();
+  const fs = PL.etqSite || '';
+  const list = all.filter((e) => (!q || (e.name + ' ' + e.id + ' ' + (e.type || '')).toLowerCase().includes(q)) && (!fs || (e.siteId || siteOfChantier(e.chantierId)) === fs));
+  const sel = new Set((PL.etqSel || []).filter((id) => all.some((e) => e.id === id))); PL.etqSel = [...sel];
+  const disabled = all.filter((e) => e.qrDisabled).length;
+  const printed = all.filter((e) => e.labelPrints).length;
+  v.innerHTML = `<div class="head"><div><h1>Étiquettes QR <span class="muted small">(${all.length} équipements)</span></h1>
+    <p class="muted small" style="margin:.3rem 0 0">Chaque étiquette porte un lien permanent vers la fiche. Sélectionnez les équipements, choisissez la planche, imprimez ou enregistrez le QR en image.</p></div>
+    <div class="row"><button class="btn" id="etq-verify">${ICON.shield} Vérifier le format des liens</button><button class="btn primary" id="etq-print">${ICON.doc} Imprimer la sélection</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(all.length, 'Étiquettes disponibles', '', '', { icon: 'box', sub: `${new Set(all.map((e) => e.siteId || siteOfChantier(e.chantierId))).size} site(s)` })}
+    ${kpi(sel.size, 'Sélection', sel.size ? 'ok' : '', '', { icon: 'check', sub: 'Étiquettes à imprimer' })}
+    ${kpi(printed, 'Déjà imprimées', '', '', { icon: 'doc', sub: `${all.reduce((n, e) => n + (e.labelPrints || 0), 0)} impressions` })}
+    ${kpi(disabled, 'QR désactivés', disabled ? 'red' : 'ok', '', { icon: 'alert', sub: 'Étiquettes à remplacer' })}
+  </div>
+  <div class="card section">
+    <div class="toolbar">
+      <input class="inp" id="etq-q" placeholder="Rechercher un équipement…" value="${esc(PL.etqQ || '')}">
+      <select class="inp" id="etq-site" aria-label="Filtrer par site"><option value="">Tous les sites</option>${sitesList().map((s) => `<option value="${esc(s.id)}" ${fs === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <select class="inp" id="etq-format" aria-label="Format d'impression">${Object.entries(ETQ_FORMATS).map(([k, f]) => `<option value="${k}" ${(PL.etqFormat || '24') === k ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>
+      <button class="btn sm" id="etq-all">Tout sélectionner</button>
+      <button class="btn sm" id="etq-none">Vider</button>
+    </div>
+    <div class="table-wrap"><table data-sort><thead><tr><th data-nosort></th><th>Code</th><th>Désignation</th><th>Site</th><th>État QR</th><th>Impressions</th><th data-nosort></th></tr></thead><tbody>
+    ${list.map((e) => `<tr><td><input type="checkbox" data-etq-pick="${esc(e.id)}" ${sel.has(e.id) ? 'checked' : ''} aria-label="Sélectionner ${esc(e.id)}"></td>
+      <td><b>${esc(e.id)}</b></td><td>${esc(e.name)}${demoTag(e)}</td><td>${sitePill(e.siteId || siteOfChantier(e.chantierId)) || '–'}</td>
+      <td>${e.qrDisabled ? '<span class="pill red">Désactivé</span>' : '<span class="pill green">Actif</span>'}</td>
+      <td class="small">${e.labelPrints ? e.labelPrints : '–'}${e.lastLabelAt ? `<br><span class="muted small">${esc(fmtD(e.lastLabelAt))}</span>` : ''}</td>
+      <td><div class="row" style="gap:.3rem"><button class="btn sm" data-etq-one="${esc(e.id)}">Aperçu</button><button class="btn sm" data-etq-png="${esc(e.id)}">PNG</button><button class="btn sm" data-etq-link="${esc(e.id)}">Lien</button></div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">Aucun équipement ne correspond au filtre.</td></tr>`}
+    </tbody></table></div>
+    <p class="muted small" style="margin:.7rem 0 0">${list.length} étiquette(s) affichée(s) · l'impression en lot est enregistrée dans le journal, étiquette par étiquette.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Aperçu</h2><div id="etq-preview" style="padding:1rem 0"></div></div>`;
+  const saveSel = () => { PL.etqSel = [...sel]; };
+  $$('[data-etq-pick]', v).forEach((c) => (c.onchange = () => {
+    if (c.checked) sel.add(c.dataset.etqPick); else sel.delete(c.dataset.etqPick);
+    saveSel(); render();
+  }));
+  const qi = $('#etq-q', v); if (qi) qi.oninput = (ev) => { PL.etqQ = ev.target.value; clearTimeout(PL.etqT); PL.etqT = setTimeout(() => render().then(() => { const i = $('#etq-q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }), 300); };
+  const si = $('#etq-site', v); if (si) si.onchange = () => { PL.etqSite = si.value; render(); };
+  const fi = $('#etq-format', v); if (fi) fi.onchange = () => { PL.etqFormat = fi.value; };
+  $('#etq-all', v).onclick = () => { list.forEach((e) => sel.add(e.id)); saveSel(); render(); };
+  $('#etq-none', v).onclick = () => { sel.clear(); saveSel(); render(); };
+  $$('[data-etq-one]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqOne); if (!e) return;
+    $('#etq-preview', v).innerHTML = `<div class="label-preview">${labelHTML(e)}</div><p class="muted small">Lien encodé : <a href="${esc(equipURL(e.id))}" target="_blank" rel="noopener noreferrer">${esc(equipURL(e.id))}</a></p>`;
+  }));
+  $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
+    const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
+    if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
+    try {
+      const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
+      const url = qr.createDataURL(12, 4);
+      const a = document.createElement('a'); a.href = url; a.download = 'qr-' + e.id + '.png'; a.click();
+      toast('QR enregistré : ' + e.id);
+    } catch (err) { toast('Génération impossible : ' + err.message); }
+  }));
+  $$('[data-etq-link]', v).forEach((b) => (b.onclick = async () => {
+    const e = all.find((x) => x.id === b.dataset.etqLink); if (!e) return;
+    try { await navigator.clipboard.writeText(equipURL(e.id)); toast('Lien copié'); }
+    catch { modal(`<h2>Lien de l'étiquette</h2><input class="inp" readonly value="${esc(equipURL(e.id))}" onclick="this.select()">`); }
+  }));
+  $('#etq-verify', v).onclick = async () => {
+    const bad = [];
+    for (const e of all) {
+      const id = new URL(equipURL(e.id)).pathname.split('/').pop();
+      const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
+      if (id !== expected) bad.push(e.id);
+    }
+    const dead = all.filter((e) => e.qrDisabled);
+    toast(`Contrôle du format : ${all.length - bad.length} lien(s) au format attendu, ${bad.length} anomalie(s) de format, ${dead.length} QR désactivé(s).`, 8000);
+    if (bad.length) modal(`<h2>Liens non conformes</h2><p class="small">Ces étiquettes doivent être réimprimées :</p><ul>${bad.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
+  };
+  $('#etq-print', v).onclick = async () => {
+    const chosen = list.filter((e) => sel.has(e.id));
+    if (!chosen.length) return toast('Sélectionnez au moins un équipement.');
+    const inactive = chosen.filter((e) => e.qrDisabled);
+    if (inactive.length) {
+      toast('Impression bloquée : ' + inactive.length + ' QR désactivé(s). Réactivez-les ou retirez-les de la sélection.');
+      $('#etq-preview', v).innerHTML = '<div class="notice"><b>Étiquettes non imprimées :</b> ' + inactive.map((e) => esc(e.id)).join(', ') + '</div>';
+      return;
+    }
+    const fmt = PL.etqFormat || '24';
+    if (fmt === '1' && chosen.length === 1) return printLabel(chosen[0]);
+    printSheet(chosen, ETQ_FORMATS[fmt]);
+    try {
+      await api('POST', 'equipment/labels', { ids: chosen.map((e) => e.id), format: fmt });
+      await loadData();
+      toast(`${chosen.length} étiquette(s) imprimée(s) et enregistrée(s) dans le journal`, 6000);
+    } catch (err) { toast('Impression faite, enregistrement impossible : ' + err.message, 7000); }
+  };
+  sortableTables(v);
+};
+
+// Impression d'une planche : iframe isolée, pour ne pas dépendre des styles de l'écran.
+function printSheet(equips, fmt) {
+  const per = fmt.cols * fmt.rows;
+  const sheets = [];
+  for (let i = 0; i < equips.length; i += per) sheets.push(equips.slice(i, i + per));
+  const single = fmt.cols === 1 && fmt.rows === 1;
+  const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
+  const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
+      <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
+      <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
+        <div style="font-size:5pt;font-weight:900;line-height:1.1">MIMOUNI INDUSTRIEL ÉLECTRICITÉ</div>
+        <div style="font-size:6.3pt;font-weight:700;line-height:1.12;max-height:3.2em;overflow:hidden">${esc(e.name)}</div>
+        <div style="font-size:8pt;font-weight:900;font-family:'Courier New',monospace">${esc(e.id)}</div>
+      </div></div>`).join('')}</div>`).join('');
+  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquettes QR MIMOUNI</title><style>
+    @page{size:${single ? '50mm 30mm' : 'A4'};margin:${single ? '0' : '6mm'}}
+    body{margin:0;font-family:system-ui,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .sheet{break-after:page}
+    svg{width:100%;height:100%;display:block}
+  </style></head><body>${body}</body></html>`;
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(f);
+  f.onload = () => {
+    try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('Impression bloquée par le navigateur : ' + e.message); }
+    setTimeout(() => f.remove(), 60000);
+  };
+  f.srcdoc = html;
+}
+
+// ---------------- Preuves et traçabilité ----------------
+const PREUVE_ENTITIES = [['', 'Tous les objets'], ['équipement', 'Équipements'], ['chantier', 'Chantiers'], ['document', 'Documents'], ['courrier', 'Courriers'], ['maintenance', 'Maintenances'], ['technicien', 'Techniciens'], ['pointage', 'Pointages'], ['absence', 'Absences'], ['signalement', 'Signalements'], ['partage', 'Liens de délégation'], ['preuve', 'Preuves'], ['sauvegarde', 'Sauvegardes'], ['notification', 'Notifications'], ['rgpd', 'RGPD']];
+ROUTES.preuves = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>La vérification des preuves est réservée à l\'administrateur.</p></div>'; return; }
+  let s = null;
+  try { s = await api('GET', 'preuves'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const from = PL.prFrom || todayISO().slice(0, 4) + '-01-01';
+  const to = PL.prTo || todayISO();
+  const entity = PL.prEntity || '';
+  const actor = PL.prActor || '';
+  v.innerHTML = `<div class="head"><div><h1>Preuves et traçabilité</h1>
+    <p class="muted small" style="margin:.3rem 0 0">Le journal est chaîné : chaque entrée porte l'empreinte de son contenu et la référence de la précédente. Une modification ou une suppression casse la chaîne et devient visible ici.</p></div>
+    <div class="row"><button class="btn" id="pr-verify">${ICON.shield} Vérifier l'intégrité</button><button class="btn primary" id="pr-pack">${ICON.doc} Constituer un paquet de preuve</button></div></div>
+  <div class="grid g4 section">
+    ${kpi(s.entries, 'Entrées du journal', '', '', { icon: 'list', sub: s.legacy ? s.legacy + ' antérieure(s) à la chaîne' : 'Toutes chaînées' })}
+    ${kpi(s.intact ? 'Intègre' : s.anomalies.length + ' anomalie(s)', 'État de la chaîne', s.intact ? 'ok' : 'red', '', { icon: s.intact ? 'check' : 'alert', sub: s.intact ? (s.ruptures.length ? s.ruptures.length + ' rupture(s) de maillon' : 'Aucune altération détectée') : 'Contenu altéré : à analyser' })}
+    ${kpi(s.firstAt ? fmtD(s.firstAt) : '–', 'Première entrée', '', '', { icon: 'clock', sub: s.lastAt ? 'Dernière : ' + fmtD(s.lastAt) : '' })}
+    ${kpi(s.byWho.length, 'Acteurs tracés', '', '', { icon: 'users', sub: s.byWho[0] ? s.byWho[0].key + ' : ' + s.byWho[0].count : '–' })}
+  </div>
+  ${(s.anomalies.length || s.ruptures.length) ? `<div class="card section" style="border-left:4px solid #E11D48"><h2>${ICON.alert} Points à analyser</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>Action</th><th>Nature</th><th>Entrée</th></tr></thead><tbody>${[...s.anomalies, ...s.ruptures].slice(0, 25).map((a) => `<tr><td class="small">${esc(fmtDT(a.at))}</td><td>${esc(a.action || '–')}</td><td><span class="pill ${a.type === 'empreinte' ? 'red' : 'orange'}">${a.type === 'empreinte' ? 'contenu altéré' : 'maillon rompu'}</span></td><td class="small">${esc(a.key)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted small">Un contenu altéré est grave : comparer avec la sauvegarde correspondante. Un maillon rompu peut venir d'une entrée antérieure au chaînage, d'une restauration de sauvegarde ou de deux écritures simultanées entre deux instances serveur. Dans ce dernier cas, aucune donnée n'est perdue : l'entrée reste lisible et son empreinte est valide.</p></div>` : ''}
+  <div class="grid g23 section">
+    <div class="card"><h2>${ICON.list} Dernières actions</h2>
+      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Acteur</th><th>Action</th><th>Objet</th><th>Détail</th></tr></thead><tbody>
+      ${(s.last || []).map((e) => `<tr><td class="small">${esc(fmtDT(e.at))}</td><td class="small">${esc(e.who || '–')}</td><td class="small">${esc(e.action || '–')}</td><td class="small">${esc(e.entity || '')}${e.id ? ' · ' + esc(e.id) : ''}</td><td class="small">${esc(e.detail || '–')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Journal vide.</td></tr>'}
+      </tbody></table></div>
+    </div>
+    <div class="card"><h2>${ICON.user} Répartition</h2>
+      <h3 style="font-size:.9rem;margin:.4rem 0">Par acteur</h3>
+      <div class="list">${s.byWho.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+      <h3 style="font-size:.9rem;margin:.9rem 0 .4rem">Par objet</h3>
+      <div class="list">${s.byEntity.slice(0, 6).map((x) => `<div class="item"><span style="flex:1;min-width:0">${esc(x.key)}</span><b class="small">${x.count}</b></div>`).join('') || '<div class="empty">–</div>'}</div>
+    </div>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Périmètre du paquet de preuve</h2>
+    <div class="toolbar"><label class="f" style="margin:0">Du<input class="inp" type="date" id="pr-from" value="${esc(from)}"></label>
+      <label class="f" style="margin:0">Au<input class="inp" type="date" id="pr-to" value="${esc(to)}"></label>
+      <select class="inp" id="pr-entity" aria-label="Objet">${PREUVE_ENTITIES.map(([k, l]) => `<option value="${esc(k)}" ${entity === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="pr-actor" placeholder="Acteur (identifiant)" value="${esc(actor)}"></div>
+    <p class="muted small">Le paquet contient les entrées de la période, l'état de la chaîne et l'identité de son auteur. Il est lui-même inscrit au journal.</p>
+  </div>
+  <div class="card section"><h2>${ICON.doc} Trace d'une fiche</h2>
+    <div class="toolbar"><select class="inp" id="tr-type">${PREUVE_ENTITIES.filter(([k]) => k && k !== 'preuve' && k !== 'sauvegarde' && k !== 'notification').map(([k, l]) => `<option value="${esc(k)}" ${k === 'équipement' ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <input class="inp" id="tr-id" placeholder="Identifiant exact (ex. EQ-AB12CD, DOC-123456)" style="flex:1">
+      <button class="btn dark" id="tr-go">Afficher la trace</button></div>
+    <div id="tr-out"></div>
+  </div>`;
+  const bindPr = (id, key) => { const el = $('#' + id, v); if (el) el.onchange = () => { PL[key] = el.value; render(); }; };
+  bindPr('pr-from', 'prFrom'); bindPr('pr-to', 'prTo'); bindPr('pr-entity', 'prEntity');
+  const ac = $('#pr-actor', v); if (ac) ac.onchange = () => { PL.prActor = ac.value; };
+  $('#pr-verify', v).onclick = async () => {
+    const btn = $('#pr-verify', v); btn.disabled = true;
+    try { const r = await api('GET', 'preuves/verify');
+      toast(r.intact ? `Contenus intègres : ${r.checked} entrées vérifiées${r.legacy ? ', ' + r.legacy + ' antérieure(s) au chaînage' : ''}${r.ruptures.length ? ', ' + r.ruptures.length + ' maillon(s) rompu(s)' : ''}.` : `${r.anomalies.length} contenu(s) altéré(s) : à analyser sans délai.`, 9000);
+      render();
+    } catch (err) { toast(err.message || 'Vérification impossible'); btn.disabled = false; }
+  };
+  $('#pr-pack', v).onclick = async () => {
+    if (from && to && from > to) return toast('La date de début doit précéder la date de fin.');
+    const btn = $('#pr-pack', v); btn.disabled = true;
+    try {
+    const qs = new URLSearchParams({ from, to });
+    if (entity) qs.set('entity', entity);
+    if (actor) qs.set('actor', actor);
+    const bundle = await api('GET', 'preuves/export?' + qs.toString());
+    download(`paquet-preuves-${todayISO()}.json`, new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+    const rows = [['Date', 'Acteur', 'Rôle', 'Action', 'Objet', 'Identifiant', 'Détail', 'Empreinte']];
+    bundle.entries.forEach((e) => rows.push([e.at, e.who, e.role, e.action, e.entity, e.id, e.detail, (e.hash || '').slice(0, 16)]));
+    download(`paquet-preuves-${todayISO()}.csv`, new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+    toast(`${bundle.entries.length} entrée(s) exportée(s), contenus ${bundle.verification.intact ? 'intègres' : 'altérés'}`, 8000);
+    await preuvePDF(bundle);
+    } catch (err) { toast(err.message || 'Création du paquet impossible'); } finally { btn.disabled = false; }
+  };
+  $('#tr-go', v).onclick = async () => {
+    const type = $('#tr-type', v).value; const id = $('#tr-id', v).value.trim();
+    if (!id) return toast('Saisissez un identifiant.');
+    const out = $('#tr-out', v); out.innerHTML = '<p class="muted small">Recherche…</p>';
+    try {
+      const r = await api('GET', 'preuves/trace/' + encodeURIComponent(type) + '/' + encodeURIComponent(id));
+      out.innerHTML = r.entries.length ? `<p class="muted small">${r.entries.length} action(s) sur ${esc(type)} ${esc(id)}</p><div class="list">${r.entries.slice().reverse().map((e) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(e.action)}</b><br><span class="muted small">${esc(fmtDT(e.at))} · ${esc(e.who || '–')}${e.detail ? ' · ' + esc(e.detail) : ''}</span></span><span class="pill">${esc((e.hash || '').slice(0, 8) || 'hors chaîne')}</span></div>`).join('')}</div>` : `<div class="empty">Aucune action trouvée pour cet identifiant.</div>`;
+    } catch (err) { out.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+  };
+};
+async function preuvePDF(bundle) {
+  try {
+    await loadScript('/vendor/jspdf.umd.min.js');
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, M = 15; let y = 0;
+    doc.setFillColor(17, 17, 17); doc.rect(0, 0, W, 24, 'F');
+    doc.setFillColor(200, 16, 46); doc.rect(0, 24, W, 2, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
+    doc.text('MIMOUNI INDUSTRIEL ÉLECTRICITÉ', M, 12);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('Attestation de traçabilité', M, 18.5);
+    doc.setTextColor(17, 17, 17); y = 34;
+    doc.setFontSize(10);
+    doc.text('Paquet de preuve établi le ' + new Date().toLocaleString('fr-FR'), M, y); y += 7;
+    doc.text('Période : ' + (bundle.criteria.from || 'origine') + ' au ' + (bundle.criteria.to || 'aujourd\'hui'), M, y); y += 7;
+    doc.text('Objet : ' + (bundle.criteria.entity || 'tous les objets') + ' · Acteur : ' + (bundle.criteria.actor || 'tous'), M, y); y += 10;
+    doc.setFont('helvetica', 'bold');
+    doc.text(bundle.verification.intact ? 'Chaîne d\'intégrité : INTÈGRE' : 'Chaîne d\'intégrité : ANOMALIES DÉTECTÉES', M, y); y += 7;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    doc.text(bundle.verification.checked + ' entrées vérifiées, ' + bundle.verification.legacy + ' antérieure(s) au chaînage, ' + bundle.verification.anomalies.length + ' anomalie(s).', M, y); y += 10;
+    doc.text('Extrait des dernières entrées :', M, y); y += 6;
+    doc.setFontSize(8);
+    bundle.entries.slice(-28).forEach((e) => {
+      if (y > 275) { doc.addPage(); y = 20; }
+      doc.text(String(e.at || '').slice(0, 16) + '  ' + String(e.who || '').slice(0, 18) + '  ' + String(e.action || '').slice(0, 46), M, y); y += 5;
+    });
+    if (y > 250) { doc.addPage(); y = 20; }
+    doc.setFontSize(8); doc.setTextColor(90, 90, 90);
+    doc.text('Document généré automatiquement à partir du journal chaîné. Il ne remplace pas une preuve judiciaire contradictoire.', M, 285);
+    doc.save(`attestation-tracabilite-${todayISO()}.pdf`);
+  } catch (e) { toast('PDF non généré : ' + e.message); }
+}
+[data-rj-send]', v).forEach((b) => (b.onclick = async () => {
     const x = find(b.dataset.rjSend); if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
     b.disabled = true;
     try { await resend(x, x.body); }
