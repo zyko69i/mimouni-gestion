@@ -2125,16 +2125,18 @@ let camStream = null, scanTimer = null;
 function stopCamera() { if (scanTimer) cancelAnimationFrame(scanTimer); scanTimer = null; if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; } }
 async function handleCode(raw) {
   const txt = String(raw || '').trim();
-  let id = '', requestedVersion = 0, fromUrl = false;
+  let id = '', requestedVersion = 0, versionProvided = false, fromUrl = false;
   const marker = txt.indexOf('/e/');
   if (marker >= 0) {
     fromUrl = true;
     const tail = txt.slice(marker + 3);
     const parts = tail.split('?');
     id = parts[0].split('/')[0];
-    requestedVersion = Number(new URLSearchParams(parts[1] || '').get('v') || 0);
-  } else if (/^EQ-[A-Za-z0-9]+$/i.test(txt)) id = txt;
-  if (!id || !/^EQ-[A-Za-z0-9]+$/i.test(id)) {
+    const versionText = new URLSearchParams(parts[1] || '').get('v');
+    versionProvided = versionText !== null;
+    requestedVersion = versionProvided ? Number(versionText) : 0;
+  } else if (/^EQ-[A-Za-z0-9-]+$/i.test(txt)) id = txt;
+  if (!id || !/^EQ-[A-Za-z0-9-]+$/i.test(id)) {
     toast('QR code non reconnu : ce n’est pas une étiquette MIMOUNI INDUSTRIEL ÉLECTRICITÉ.');
     return false;
   }
@@ -2143,7 +2145,9 @@ async function handleCode(raw) {
     const e = await api('GET', 'equipment/' + encodeURIComponent(id));
     const currentVersion = Number(e.qrVersion || 1);
     if (e.qrDisabled) throw new Error('Cette étiquette QR a été désactivée par l’administrateur.');
-    if (fromUrl && (requestedVersion ? requestedVersion !== currentVersion : currentVersion !== 1)) throw new Error('Cette étiquette QR est périmée. Demandez une nouvelle impression.');
+    if (fromUrl && ((versionProvided && (!Number.isInteger(requestedVersion) || requestedVersion < 1 || requestedVersion !== currentVersion)) || (!versionProvided && currentVersion !== 1))) {
+      throw new Error('Cette étiquette QR est périmée. Demandez une nouvelle impression.');
+    }
   } catch (err) {
     stopCamera();
     const message = $('#scan-msg');
