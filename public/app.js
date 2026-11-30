@@ -3706,7 +3706,7 @@ ROUTES.etiquettes = async (v) => {
   const q = (PL.etqQ || '').toLowerCase();
   const fs = PL.etqSite || '';
   const list = all.filter((e) => (!q || (e.name + ' ' + e.id + ' ' + (e.type || '')).toLowerCase().includes(q)) && (!fs || (e.siteId || siteOfChantier(e.chantierId)) === fs));
-  const sel = new Set(PL.etqSel || []);
+  const sel = new Set((PL.etqSel || []).filter((id) => all.some((e) => e.id === id))); PL.etqSel = [...sel];
   const disabled = all.filter((e) => e.qrDisabled).length;
   const printed = all.filter((e) => e.labelPrints).length;
   v.innerHTML = `<div class="head"><div><h1>Étiquettes QR <span class="muted small">(${all.length} équipements)</span></h1>
@@ -3795,7 +3795,8 @@ function printSheet(equips, fmt) {
   const per = fmt.cols * fmt.rows;
   const sheets = [];
   for (let i = 0; i < equips.length; i += per) sheets.push(equips.slice(i, i + per));
-  const cellW = (186 / fmt.cols).toFixed(2);
+  const single = fmt.cols === 1 && fmt.rows === 1;
+  const cellW = (single ? 50 : 186 / fmt.cols).toFixed(2);
   const body = sheets.map((group) => `<div class="sheet" style="display:grid;grid-template-columns:repeat(${fmt.cols},${cellW}mm);grid-auto-rows:30mm;gap:4mm;page-break-after:always">${group.map((e) => `<div class="lbl" style="width:50mm;height:30mm;display:flex;gap:1.5mm;padding:1.5mm;border:.2mm dashed #999;box-sizing:border-box;overflow:hidden">
       <div style="width:27mm;height:27mm;flex:none">${qrSVG(equipURL(e.id), 3)}</div>
       <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
@@ -3804,7 +3805,7 @@ function printSheet(equips, fmt) {
         <div style="font-size:8pt;font-weight:900;font-family:'Courier New',monospace">${esc(e.id)}</div>
       </div></div>`).join('')}</div>`).join('');
   const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquettes QR MIMOUNI</title><style>
-    @page{size:A4;margin:6mm}
+    @page{size:${single ? '50mm 30mm' : 'A4'};margin:${single ? '0' : '6mm'}}
     body{margin:0;font-family:system-ui,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .sheet{break-after:page}
     svg{width:100%;height:100%;display:block}
