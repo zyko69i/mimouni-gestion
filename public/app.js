@@ -2852,7 +2852,7 @@ ROUTES.sites = async (v) => {
       <div class="row" style="margin-top:.8rem"><button class="btn sm" data-site-edit="${st.id}">Modifier</button><a class="btn sm" href="#/chantiers">Voir les chantiers</a></div></div>`;
   }).join('') || '<div class="card"><p class="muted">Aucun site. Créez Paluel, Tricastin et Cruas pour structurer l\'activité.</p></div>'}</div>`;
   const nb = $('#new-site', v); if (nb) nb.onclick = () => siteForm();
-  $$('[data-site-edit]', v).forEach((b) => (b.onclick = () => siteForm(sites.find((x) => x.id === b.dataset.siteEdit))));
+  $('[data-site-edit]', v).forEach((b) => (b.onclick = () => { const site = sites.find((x) => x.id === b.dataset.siteEdit); if (site) siteForm(site); else toast('Ce site n’existe plus. Actualisez la page.'); }));
 };
 function siteForm(st = null) {
   formModal({ title: st ? 'Modifier le site' : 'Nouveau site', fields: [
