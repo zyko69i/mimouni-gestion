@@ -2730,12 +2730,12 @@ ROUTES.habilitations = async (v) => {
     <h2>${ICON.bell} Échéances à traiter ${alertList.length ? `<span class="pill red" style="margin-left:auto">${alertList.length}</span>` : ''}</h2>
     <p class="muted small" style="margin:-.3rem 0 .9rem">Habilitations expirées ou arrivant à échéance dans ${horizon} jours.</p>
     <div class="table-wrap"><table data-sort><thead><tr><th>Technicien</th><th>Site</th><th>Type</th><th>Symbole</th><th>Fin de validité</th><th>État</th></tr></thead><tbody>
-    ${alertList.map(({ t, hb, st }) => `<tr class="click" data-habtech="${t.id}"><td><b>${esc(t.firstName + ' ' + t.lastName)}</b></td><td>${sitePill(t.siteId) || '–'}</td><td class="small">${esc(hb.kind || '–')}</td><td>${esc(hb.symbol || '–')}</td><td data-v="${st.n}">${fmtD(hb.expires)}</td><td><span class="pill ${st.cls}">${esc(st.label)}</span></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucune échéance dans cet horizon.</td></tr>'}
+    ${alertList.map(({ t, hb, st }) => `<tr class="click" data-habtech="${t.id}" role="link" tabindex="0" aria-label="Ouvrir la fiche de ${esc(t.firstName + " " + t.lastName)}"><td><b>${esc(t.firstName + ' ' + t.lastName)}</b></td><td>${sitePill(t.siteId) || '–'}</td><td class="small">${esc(hb.kind || '–')}</td><td>${esc(hb.symbol || '–')}</td><td data-v="${st.n}">${fmtD(hb.expires)}</td><td><span class="pill ${st.cls}">${esc(st.label)}</span></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucune échéance dans cet horizon.</td></tr>'}
     </tbody></table></div>
   </div>`;
   const kk = $('#hab-kind', v); if (kk) kk.onchange = () => { PL.habKind = kk.value; render(); };
   const hh = $('#hab-horizon', v); if (hh) hh.onchange = () => { PL.habHorizon = Number(hh.value); render(); };
-  $$('[data-habtech]', v).forEach((r) => (r.onclick = () => (location.hash = '#/technicien/' + r.dataset.habtech)));
+  $('[data-habtech]', v).forEach((r) => { const open = () => { location.hash = '#/technicien/' + r.dataset.habtech; }; r.onclick = open; r.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }; });
   const nh = $('#new-hab', v); if (nh) nh.onclick = () => habForm();
   const bc = $('#hab-csv', v); if (bc) bc.onclick = () => download(`habilitations-${todayISO()}.csv`, new Blob([csv([['Technicien', 'Métier', 'Site', 'Type', 'Symbole', 'Délivrée', 'Fin de validité', 'État'], ...all.map(({ t, hb, st }) => [t.firstName + ' ' + t.lastName, t.metier || t.position || '', siteName(t.siteId), hb.kind || '', hb.symbol || '', csvD(hb.issued), csvD(hb.expires), st.label])])], { type: 'text/csv' }));
   sortableTables(v);
