@@ -1573,9 +1573,9 @@ ROUTES.absences = async (v) => {
       { name: 'time', label: 'Heure (pour un retard)', type: 'time' }, { name: 'motif', label: 'Commentaire / motif', type: 'textarea' },
     ], onSubmit: async (vals) => { const r = await api('POST', 'absences', vals, { queueable: true, kind: 'absence', label: 'Absence ' + techName(vals.techId) + ' le ' + fmtD(vals.start) }); toast(r.queued ? 'Hors ligne : signalement enregistré sur l\'appareil.' : 'Signalement enregistré'); if (!r.queued) refresh(); } });
   };
-  $('[data-val]', v).forEach((b) => (b.onclick = async () => { b.disabled = true; try { await api('PUT', 'absences/' + b.dataset.val, { status: 'Validée' }); toast('Absence validée'); refresh(); } catch (err) { toast(err.message || 'Validation impossible'); b.disabled = false; } }));
-  $('[data-ref]', v).forEach((b) => (b.onclick = async () => { b.disabled = true; try { await api('PUT', 'absences/' + b.dataset.ref, { status: 'Refusée' }); toast('Absence refusée'); refresh(); } catch (err) { toast(err.message || 'Refus impossible'); b.disabled = false; } }));
-  $('[data-edit-abs]', v).forEach((b) => (b.onclick = () => { const a = D().absences.find((x) => x.id === b.dataset.editAbs); if (!a) { toast('Cette absence n’existe plus. Actualisez la page.'); return; } formModal({ title: 'Corriger l\'absence (correction tracée)', fields: [
+  $$('[data-val]', v).forEach((b) => (b.onclick = async () => { b.disabled = true; try { await api('PUT', 'absences/' + b.dataset.val, { status: 'Validée' }); toast('Absence validée'); refresh(); } catch (err) { toast(err.message || 'Validation impossible'); b.disabled = false; } }));
+  $$('[data-ref]', v).forEach((b) => (b.onclick = async () => { b.disabled = true; try { await api('PUT', 'absences/' + b.dataset.ref, { status: 'Refusée' }); toast('Absence refusée'); refresh(); } catch (err) { toast(err.message || 'Refus impossible'); b.disabled = false; } }));
+  $$('[data-edit-abs]', v).forEach((b) => (b.onclick = () => { const a = D().absences.find((x) => x.id === b.dataset.editAbs); if (!a) { toast('Cette absence n’existe plus. Actualisez la page.'); return; } formModal({ title: 'Corriger l\'absence (correction tracée)', fields: [
     { name: 'type', label: 'Type', type: 'select', options: ABS_TYPES.map((x) => [x, absLabel({ type: x })]), value: a.type }, { name: 'start', label: 'Du', type: 'date', value: a.start }, { name: 'end', label: 'Au', type: 'date', value: a.end }, { name: 'motif', label: 'Motif', type: 'textarea', value: a.motif },
   ], onSubmit: async (vals) => { await api('PUT', 'absences/' + a.id, vals); toast('Absence corrigée'); refresh(); } }); }));
 };
@@ -1656,7 +1656,7 @@ ROUTES.materiel = async (v) => {
   <p class="muted small" style="margin:.7rem 0 0">${list.length} fiche${list.length > 1 ? 's' : ''} affichée${list.length > 1 ? 's' : ''} · cliquez sur une ligne pour ouvrir la fiche et imprimer l'étiquette QR.</p></div>`;
   const qi = $('#eqq', v); if (qi) qi.oninput = (ev) => { PL.eqQ = ev.target.value; clearTimeout(PL.eqT); PL.eqT = setTimeout(() => render().then(() => { const i = $('#eqq'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }), 300); };
   const cs = $('#eqcat', v); if (cs) cs.onchange = () => { PL.eqCat = cs.value; render(); };
-  $('[data-e]', v).forEach((r) => { const open = () => { if (r.dataset.e) location.hash = '#/equipement/' + encodeURIComponent(r.dataset.e); }; r.onclick = open; r.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } }; });
+  $$('[data-e]', v).forEach((r) => { const open = () => { if (r.dataset.e) location.hash = '#/equipement/' + encodeURIComponent(r.dataset.e); }; r.onclick = open; r.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } }; });
   const b = $('#new-eq', v); if (b) b.onclick = () => equipForm();
   sortableTables(v);
 };
@@ -1807,7 +1807,7 @@ ROUTES.equipement = async (v, id) => {
     const r = await api('POST', `equipment/${e.id}/history`, body, { queueable: true, kind: 'intervention', label: 'Intervention sur ' + e.name });
     toast(r.queued ? 'Hors ligne : enregistré sur l\'appareil (envoi au retour du réseau).' : 'Intervention enregistrée'); render();
   } }));
-  $('[data-correct]', v).forEach((b) => (b.onclick = () => {
+  $$('[data-correct]', v).forEach((b) => (b.onclick = () => {
     const o = hist.find((x) => x.id === b.dataset.correct);
     if (!o) { toast('Cette entrée n’est plus disponible. Actualisez la fiche.'); return; }
     formModal({ title: 'Corriger une entrée', intro: `<div class="notice small">Original (${fmtDT(o.at)}) : ${esc(o.content)}</div><p class="muted small">L'original n'est pas effacé : la correction est ajoutée et liée à l'entrée d'origine.</p>`, fields: [
@@ -1820,7 +1820,7 @@ ROUTES.equipement = async (v, id) => {
   on('#qr-regen', async () => { if (!(await confirmBox('Régénérer le QR code ? La version augmente et les anciennes étiquettes imprimées ne sont plus valables (le lien de la fiche reste identique).', 'Régénérer'))) return; try { await api('POST', `equipment/${e.id}/qr`, { action: 'regenerate', reason: 'régénération demandée' }); toast('QR code régénéré'); refresh(); } catch (ex) { toast(ex.message); } });
   on('#qr-toggle', async () => { const act = e.qrDisabled ? 'reactivate' : 'deactivate'; const why = act === 'deactivate' ? await confirmBox('Désactiver ce QR code ? Le scan signalera une étiquette non valable.', 'Désactiver') : true; if (!why) return; try { await api('POST', `equipment/${e.id}/qr`, { action: act, reason: act === 'deactivate' ? 'étiquette retirée ou remplacée' : 'remise en service' }); toast(act === 'deactivate' ? 'QR code désactivé' : 'QR code réactivé'); refresh(); } catch (ex) { toast(ex.message); } });
   on('#eq-report', () => reportForm(e));
-  $('[data-mask]', v).forEach((b) => (b.onclick = () => {
+  $$('[data-mask]', v).forEach((b) => (b.onclick = () => {
     const targetId = b.dataset.mask;
     if (!hist.some((x) => x.id === targetId)) { toast('Cette entrée n’est plus disponible. Actualisez la fiche.'); return; }
     formModal({ title: 'Masquer une entrée', intro: '<p class="muted small">L’entrée n’est jamais effacée : elle est masquée pour les chefs et techniciens, avec un motif tracé.</p>', fields: [{ name: 'reason', label: 'Motif', required: true }], onSubmit: async (vals) => {
@@ -2392,7 +2392,7 @@ ROUTES.rapports = async (v) => {
   const validPeriod = () => { if (from > to) { toast('La date « Du » doit être antérieure ou égale à la date « Au ».'); return false; } return true; };
   $('#rp-pdf', v).onclick = async () => { if (!validPeriod()) return; const b = $('#rp-pdf', v); b.disabled = true; try { await rapportPDF({ from, to, site: fSite }); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
   $('#rp-go', v).onclick = async () => { if (!validPeriod()) return; const b = $('#rp-go', v); const c = chantierById($('#rp-ch', v).value); if (c) { b.disabled = true; try { await chantierPDF(c); } catch (e) { toast(e.message); } finally { b.disabled = false; } } };
-  $('[data-exp]', v).forEach((b) => (b.onclick = () => {
+  $$('[data-exp]', v).forEach((b) => (b.onclick = () => {
     if (!validPeriod()) return;
     const def = exports.find(([k]) => k === b.dataset.exp); if (!def) return;
     const rows = def[2]();
@@ -2719,7 +2719,7 @@ function regView(key) {
     <div class="card section"><div class="table-wrap"><table data-sort><thead><tr>${R.cols.map(([l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr class="${w ? 'click' : ''}" data-id="${esc(r.id)}"${w ? ' role="button" tabindex="0" aria-label="Modifier cette ligne"' : ''}>${R.cols.map(([, f]) => `<td>${f(r)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${R.cols.length}"><div class="empty">Aucune ligne pour l'instant.</div></td></tr>`}</tbody></table></div></div>`;
     const open = (r) => formModal({ title: r ? 'Modifier' : R.neu, fields: R.fields(r), onSubmit: async (vals) => { await api(r ? 'PUT' : 'POST', 'reg/' + R.api + (r ? '/' + r.id : ''), vals); toast('Enregistré'); render(); } });
     const bn = $('#reg-new', v); if (bn) bn.onclick = () => open(null);
-    if (w) $('tr[data-id]', v).forEach((tr) => { const edit = () => { const row = rows.find((r) => r.id === tr.dataset.id); if (row) open(row); else toast('Cette ligne n’existe plus. Actualisez la page.'); }; tr.onclick = edit; tr.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); edit(); } }; });
+    if (w) $$('tr[data-id]', v).forEach((tr) => { const edit = () => { const row = rows.find((r) => r.id === tr.dataset.id); if (row) open(row); else toast('Cette ligne n’existe plus. Actualisez la page.'); }; tr.onclick = edit; tr.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); edit(); } }; });
     const bc = $('#reg-csv', v); if (bc) bc.onclick = () => download(`${key}-${todayISO()}.csv`, new Blob([csv([R.cols.map(([l]) => l), ...rows.map((r) => R.cols.map(([, f]) => String(f(r)).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'")))])], { type: 'text/csv;charset=utf-8' }));
     sortableTables(v);
   };
@@ -2885,7 +2885,7 @@ ROUTES.sites = async (v) => {
       <div class="row" style="margin-top:.8rem"><button class="btn sm" data-site-edit="${esc(st.id)}">Modifier</button><a class="btn sm" href="#/chantiers">Tous les chantiers</a></div></div>`;
   }).join('') || '<div class="card"><p class="muted">Aucun site. Créez Paluel, Tricastin et Cruas pour structurer l\'activité.</p></div>'}</div>`;
   const nb = $('#new-site', v); if (nb) nb.onclick = () => siteForm();
-  $('[data-site-edit]', v).forEach((b) => (b.onclick = () => { const site = sites.find((x) => x.id === b.dataset.siteEdit); if (site) siteForm(site); else toast('Ce site n’existe plus. Actualisez la page.'); }));
+  $$('[data-site-edit]', v).forEach((b) => (b.onclick = () => { const site = sites.find((x) => x.id === b.dataset.siteEdit); if (site) siteForm(site); else toast('Ce site n’existe plus. Actualisez la page.'); }));
 };
 function siteForm(st = null) {
   formModal({ title: st ? 'Modifier le site' : 'Nouveau site', fields: [
@@ -3121,22 +3121,22 @@ ROUTES.envois = async (v) => {
     try { await api(x.method, x.path, body); await rejectedRemove(x.qid); toast('Envoyé ✔'); await refresh(); }
     catch (e) { x.error = e.message; x.body = body; x.rejectedAt = new Date().toISOString(); await rejectedSave(); throw e; }
   };
-  $(((b) => (b.onclick = async () => {
+  $$('[data-rj-send]', v).forEach((b) => (b.onclick = async () => {
     const x = find(b.dataset.rjSend); if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
     b.disabled = true;
     try { await resend(x, x.body); }
     catch (e) { await alertBox(e.message, 'Toujours refusé'); render(); }
     finally { if (b.isConnected) b.disabled = false; }
   }));
-  $(((b) => (b.onclick = async () => {
+  $$('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
     if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
-    if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) {
+    if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l’appareil.', 'Abandonner')) {
       b.disabled = true;
       try { await rejectedRemove(b.dataset.rjDrop); render(); }
       catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
     }
   }));
-  $(((b) => (b.onclick = () => {
+  $$('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
     const x = find(b.dataset.rjFix);
     if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
@@ -3318,7 +3318,7 @@ ROUTES.rgpd = async (v) => {
 
   const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
   $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
-  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
     b.disabled = true;
     try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
@@ -3441,7 +3441,7 @@ ROUTES.partages = async (v) => {
   $('#share-new', v).onclick = newShare;
   $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
   $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
-  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
     b.disabled = true;
     try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
@@ -4200,7 +4200,7 @@ ROUTES.rgpd = async (v) => {
 
   const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
   $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
-  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
     b.disabled = true;
     try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
@@ -4323,7 +4323,7 @@ ROUTES.partages = async (v) => {
   $('#share-new', v).onclick = newShare;
   $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
   $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
-  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
     b.disabled = true;
     try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
@@ -5075,7 +5075,7 @@ ROUTES.rgpd = async (v) => {
 
   const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
   $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
-  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
     b.disabled = true;
     try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
@@ -5198,7 +5198,7 @@ ROUTES.partages = async (v) => {
   $('#share-new', v).onclick = newShare;
   $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
   $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
-  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
     b.disabled = true;
     try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
@@ -5957,7 +5957,7 @@ ROUTES.rgpd = async (v) => {
 
   const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
   $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
-  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
     b.disabled = true;
     try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
@@ -6080,7 +6080,7 @@ ROUTES.partages = async (v) => {
   $('#share-new', v).onclick = newShare;
   $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
   $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
-  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
     b.disabled = true;
     try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
@@ -6824,7 +6824,7 @@ ROUTES.rgpd = async (v) => {
 
   const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
   $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
-  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
     b.disabled = true;
     try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
@@ -6947,7 +6947,7 @@ ROUTES.partages = async (v) => {
   $('#share-new', v).onclick = newShare;
   $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
   $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
-  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
     b.disabled = true;
     try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
@@ -7706,7 +7706,7 @@ ROUTES.rgpd = async (v) => {
 
   const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
   $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
-  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
     b.disabled = true;
     try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
@@ -7829,7 +7829,7 @@ ROUTES.partages = async (v) => {
   $('#share-new', v).onclick = newShare;
   $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
   $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
-  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
     b.disabled = true;
     try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
@@ -8581,7 +8581,7 @@ ROUTES.rgpd = async (v) => {
 
   const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
   $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
-  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
     b.disabled = true;
     try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
@@ -8704,7 +8704,7 @@ ROUTES.partages = async (v) => {
   $('#share-new', v).onclick = newShare;
   $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
   $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
-  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
     b.disabled = true;
     try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
@@ -9463,7 +9463,7 @@ ROUTES.rgpd = async (v) => {
 
   const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
   $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
-  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
     b.disabled = true;
     try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
@@ -9586,7 +9586,7 @@ ROUTES.partages = async (v) => {
   $('#share-new', v).onclick = newShare;
   $$('[data-copy]', v).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
   $$('[data-open]', v).forEach((b) => (b.onclick = () => window.open(linkOf(b.dataset.open), '_blank')));
-  $('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-revoke]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Révoquer ce lien ? Il ne fonctionnera plus immédiatement.', 'Révoquer'))) return;
     b.disabled = true;
     try { await api('POST', 'shares/' + encodeURIComponent(b.dataset.revoke) + '/revoke'); toast('Lien révoqué'); render(); }
