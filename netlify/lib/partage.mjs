@@ -89,7 +89,7 @@ async function buildPayload(resource, id) {
 // ---------- Routes authentifiées ----------
 export async function handleShares({ user, m, r1, r2, body, log, scope }) {
   const isAdmin = user.role === 'admin';
-  if (user.role === 'technicien') return json(403, { error: 'Les liens de délégation sont réservés à l\'encadrement.' });
+  if (user.role === 'technicien' || user.role === 'invite') return json(403, { error: 'Les liens de délégation sont réservés à l\'encadrement.' });
 
   if (r1 === undefined && m === 'GET') {
     const all = await db.list('shares');
