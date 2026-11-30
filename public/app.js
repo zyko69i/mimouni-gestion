@@ -3896,9 +3896,11 @@ ROUTES.etiquettes = async (v) => {
   $('#etq-verify', v).onclick = async () => {
     const bad = [];
     for (const e of all) {
-      const id = new URL(equipURL(e.id, e.qrVersion || 1)).pathname.split('/').pop();
+      const url = new URL(equipURL(e.id, e.qrVersion || 1));
+      const id = url.pathname.split('/').pop();
       const expected = 'EQ-' + String(e.id).replace(/^EQ-/, '');
-      if (id !== expected) bad.push(e.id);
+      const expectedVersion = Number(e.qrVersion || 1);
+      if (url.origin !== CANONICAL || id !== expected || Number(url.searchParams.get('v')) !== expectedVersion) bad.push(e.id);
     }
     const dead = all.filter((e) => e.qrDisabled);
     toast(`Contrôle du format : ${all.length - bad.length} lien(s) au format attendu, ${bad.length} anomalie(s) de format, ${dead.length} QR désactivé(s).`, 8000);
