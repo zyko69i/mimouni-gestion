@@ -42,7 +42,7 @@ const badPhone = (v) => (str(v) && !/^[+0-9][0-9 .\-()]{5,24}$/.test(str(v)) ? '
 const firstErr = (...l) => l.find(Boolean) || '';
 const addMonths = (day, n) => { const d = new Date(String(day || new Date().toISOString().slice(0, 10)) + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + Number(n || 0)); return d.toISOString().slice(0, 10); };
 
-const ROLES = ['admin', 'chef', 'technicien'];
+const ROLES = ['admin', 'chef', 'technicien', 'invite'];
 const TASK_STATUS = ['À faire', 'En cours', 'Bloquée', 'Terminée', 'Annulée'];
 const CHANTIER_STATUS = ['En préparation', 'En cours', 'Clôture proposée', 'Clôturé'];
 const ABS_TYPES = ['absence', 'retard', 'congé', 'maladie', 'non-présentation'];
@@ -74,6 +74,14 @@ async function scope(user) {
   if (user.role === 'admin') {
     return { chantierIds: new Set(chantiers.map((c) => c.id)), techIds: new Set(technicians.map((t) => t.id)), chantiers, technicians, assignments };
   }
+  if (user.role === 'invite') {
+    const siteId = str(user.siteId, 20);
+    const techIds = new Set(technicians.filter((t) => t.siteId === siteId).map((t) => t.id));
+    const visibleChantiers = chantiers.filter((c) => c.siteId === siteId || (c.team || []).some((id) => techIds.has(id)));
+    const chantierIds = new Set(visibleChantiers.map((c) => c.id));
+    assignments.filter((a) => chantierIds.has(a.chantierId)).forEach((a) => techIds.add(a.techId));
+    return { chantierIds, techIds, chantiers, technicians, assignments: assignments.filter((a) => chantierIds.has(a.chantierId)), siteId };
+  }
   if (user.role === 'chef') {
     const mine = chantiers.filter((c) => c.chefId === user.login);
     const chantierIds = new Set(mine.map((c) => c.id));
@@ -102,7 +110,7 @@ function redactAbsence(a, user) {
   return a;
 }
 
-const publicUser = (u) => ({ login: u.login, name: u.name, role: u.role, mfa: !!u.totpEnabled, technicianId: u.technicianId || '', active: u.active, createdAt: u.createdAt, demo: !!u.demo });
+const publicUser = (u) => ({ login: u.login, name: u.name, role: u.role, mfa: !!u.totpEnabled, technicianId: u.technicianId || '', siteId: u.siteId || '', active: u.active, createdAt: u.createdAt, demo: !!u.demo });
 
 async function log(user, action, entity, id, detail = '') {
   await db.journal({ who: user ? user.login : 'système', role: user ? user.role : '', action, entity, id, detail: String(detail).slice(0, 300) });
@@ -147,6 +155,24 @@ async function login(req) {
 async function bootstrap(user) {
   const sc = await scope(user);
   const [tasks, absences, equipment, company, sites, vehicles, documents, docflows, maintenances, reports, movements] = await Promise.all([db.list('tasks'), db.list('absences'), db.list('equipment'), db.get('settings', 'company'), db.list('sites'), db.list('vehicles'), db.list('documents'), db.list('docflows'), db.list('maintenances'), db.list('reports'), db.list('movements')]);
+  const visibleSites = new Set(sc.chantiers.map((c) => c.siteId).filter(Boolean));
+  if (user.role === 'invite' && user.siteId) visibleSites.add(user.siteId);
+  if (user.role === 'technicien' && user.technicianId) {
+    const ownTech = sc.technicians.find((t) => t.id === user.technicianId);
+    if (ownTech && ownTech.siteId) visibleSites.add(ownTech.siteId);
+  }
+  const scopedRecordVisible = (x) => {
+    if (user.role === 'admin') return true;
+    if (x.chantierId) return sc.chantierIds.has(x.chantierId);
+    if (x.siteId) return visibleSites.has(x.siteId);
+    return user.role === 'chef';
+  };
+  const equipmentVisible = (e) => {
+    if (user.role === 'admin') return true;
+    if (user.role === 'chef') return !e.chantierId || sc.chantierIds.has(e.chantierId);
+    if (e.chantierId) return sc.chantierIds.has(e.chantierId);
+    return !!e.siteId && visibleSites.has(e.siteId);
+  };
   const visChantiers = sc.chantiers.filter((c) => sc.chantierIds.has(c.id));
   const visTasks = tasks.filter((t) => sc.chantierIds.has(t.chantierId));
   const visTechs = sc.technicians.filter((t) => sc.techIds.has(t.id)).map((t) => redactTech(t, user));
@@ -155,33 +181,28 @@ async function bootstrap(user) {
   else visAssign = sc.assignments.filter((a) => sc.techIds.has(a.techId) || sc.chantierIds.has(a.chantierId))
     .map((a) => (sc.chantierIds.has(a.chantierId) ? a : { ...a, chantierId: '', other: true }));
   const visAbs = absences.filter((a) => sc.techIds.has(a.techId)).map((a) => redactAbsence(a, user));
-  const equipFilter = new Set([...equipment.map((e) => e.id), ...[...sc.chantierIds].map((id) => 'CH-' + id)]);
-  if (user.role !== 'admin') {
-    // fil d'activité : seulement les chantiers visibles
-    const allowedEq = equipment.filter((e) => !e.chantierId || sc.chantierIds.has(e.chantierId)).map((e) => e.id);
-    equipFilter.clear(); allowedEq.forEach((i) => equipFilter.add(i)); [...sc.chantierIds].forEach((id) => equipFilter.add('CH-' + id));
-  }
+  const allowedEq = equipment.filter(equipmentVisible).map((e) => e.id);
+  const equipFilter = new Set([...allowedEq, ...[...sc.chantierIds].map((id) => 'CH-' + id)]);
   const recent = await db.recentHistory(15, equipFilter);
   const sheetsFrom = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);
   const timesheets = (await db.list('timesheets')).filter((f) => f.date >= sheetsFrom && canSeeSheet(f, user, sc));
   const out = {
     me: publicUser(user), company: company || { name: COMPANY }, serverTime: now(),
     chantiers: visChantiers, tasks: visTasks, technicians: visTechs, assignments: visAssign,
-    // Le chef ne voit que le matériel de ses chantiers (et le matériel sans chantier)
-    timesheets, absences: visAbs, equipment: user.role === 'chef' ? equipment.filter((e) => !e.chantierId || sc.chantierIds.has(e.chantierId)) : equipment, recent,
-    sites: sites.sort((a, b) => String(a.name).localeCompare(String(b.name))), vehicles,
+    timesheets, absences: visAbs, equipment: equipment.filter(equipmentVisible), recent,
+    sites: (user.role === 'admin' || user.role === 'chef' ? sites : sites.filter((x) => visibleSites.has(x.id))).sort((a, b) => String(a.name).localeCompare(String(b.name))),
+    vehicles: (user.role === 'technicien' || user.role === 'invite') ? vehicles.filter((x) => x.siteId && visibleSites.has(x.siteId)) : vehicles,
   };
-  // Documentation, courriers, maintenance, signalements, mouvements d'équipements
-  // (le chef et le technicien ne voient que les éléments de leurs sites ou non rattachés)
-  const visSites = user.role === 'admin' ? null : new Set(sc.chantiers.map((c) => c.siteId).filter(Boolean));
-  const siteOk = (x) => !visSites || !x.siteId || visSites.has(x.siteId);
-  out.documents = documents.filter(siteOk);
-  out.docflows = docflows.filter(siteOk);
-  out.maintenances = maintenances.filter(siteOk);
-  out.reports = reports.filter(siteOk);
-  out.movements = user.role === 'admin' ? movements : movements.filter(siteOk);
+  out.documents = documents.filter(scopedRecordVisible);
+  out.docflows = docflows.filter(scopedRecordVisible);
+  out.maintenances = maintenances.filter(scopedRecordVisible);
+  out.reports = reports.filter(scopedRecordVisible);
+  out.movements = user.role === 'admin' ? movements : (user.role === 'technicien' || user.role === 'invite')
+    ? movements.filter((x) => x.fromSite && x.toSite && visibleSites.has(x.fromSite) && visibleSites.has(x.toSite))
+    : movements;
   if (user.role === 'admin') out.users = (await db.list('users')).map(publicUser);
-  else out.users = (await db.list('users')).filter((u) => u.role !== 'technicien' || sc.techIds.has(u.technicianId)).map((u) => ({ login: u.login, name: u.name, role: u.role, technicianId: u.technicianId || '' }));
+  else if (user.role === 'invite') out.users = [publicUser(user)];
+  else out.users = (await db.list('users')).filter((u) => u.role !== 'technicien' || sc.techIds.has(u.technicianId)).map((u) => ({ login: u.login, name: u.name, role: u.role, technicianId: u.technicianId || '', siteId: u.siteId || '' }));
   return ok(out);
 }
 
