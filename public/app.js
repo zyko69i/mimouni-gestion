@@ -1691,8 +1691,9 @@ function equipForm(e = null) {
   } });
 }
 function printLabel(e) {
+  if (e?.qrDisabled) { toast('QR désactivé : réactivez-le avant d’imprimer une nouvelle étiquette.'); return; }
   $('#print-area').innerHTML = labelHTML(e);
-  api('POST', `equipment/${e.id}/label`).catch(() => {});
+  api('POST', `equipment/${encodeURIComponent(e.id)}/label`).catch((err) => toast('Étiquette imprimée, mais journalisation impossible : ' + (err?.message || 'erreur réseau')));
   setTimeout(() => window.print(), 50);
 }
 ROUTES.equipement = async (v, id) => {
@@ -3784,6 +3785,7 @@ ROUTES.etiquettes = async (v) => {
   }));
   $$('[data-etq-png]', v).forEach((b) => (b.onclick = () => {
     const e = all.find((x) => x.id === b.dataset.etqPng); if (!e) return;
+    if (e.qrDisabled) { toast('QR désactivé : réactivez-le avant de télécharger une étiquette.'); return; }
     try {
       const qr = qrcode(0, 'M'); qr.addData(equipURL(e.id)); qr.make();
       const url = qr.createDataURL(12, 4);
@@ -3810,6 +3812,12 @@ ROUTES.etiquettes = async (v) => {
   $('#etq-print', v).onclick = async () => {
     const chosen = list.filter((e) => sel.has(e.id));
     if (!chosen.length) return toast('Sélectionnez au moins un équipement.');
+    const inactive = chosen.filter((e) => e.qrDisabled);
+    if (inactive.length) {
+      toast('Impression bloquée : ' + inactive.length + ' QR désactivé(s). Réactivez-les ou retirez-les de la sélection.');
+      $('#etq-preview', v).innerHTML = '<div class="notice"><b>Étiquettes non imprimées :</b> ' + inactive.map((e) => esc(e.id)).join(', ') + '</div>';
+      return;
+    }
     const fmt = PL.etqFormat || '24';
     if (fmt === '1' && chosen.length === 1) return printLabel(chosen[0]);
     printSheet(chosen, ETQ_FORMATS[fmt]);
