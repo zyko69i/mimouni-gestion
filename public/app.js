@@ -2888,7 +2888,7 @@ ROUTES.alertes = async (v) => {
 ROUTES.journal = async (v) => {
   if (!isAdmin()) { v.innerHTML = '<div class="card">Réservé à l\'administrateur.</div>'; return; }
   let j = []; try { j = await api('GET', 'journal'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message || 'Journal indisponible')}</p></div>`; return; }
-  v.innerHTML = `<div class="head"><h1>Journal d'activité</h1><span class="muted small">Ajout seul – 300 dernières actions</span></div><div class="card"><div class="table-wrap"><table><thead><tr><th>Date</th><th>Qui</th><th>Action</th><th>Élément</th><th>Détail</th></tr></thead><tbody>${j.map((x) => `<tr><td class="small">${fmtDT(x.at)}</td><td>${esc(x.who)}</td><td>${esc(x.action)}</td><td class="small">${esc(x.entity)} ${esc(x.id)}</td><td class="small">${esc(x.detail)}</td></tr>`).join('')}</tbody></table></div></div>`;
+  v.innerHTML = `<div class="head"><h1>Journal d'activité</h1><span class="muted small">Ajout seul – 300 dernières actions</span></div><div class="card"><div class="table-wrap"><table><thead><tr><th>Date</th><th>Qui</th><th>Action</th><th>Élément</th><th>Détail</th></tr></thead><tbody>${j.map((x) => `<tr><td class="small">${fmtDT(x.at)}</td><td>${esc(x.who)}</td><td>${esc(x.action)}</td><td class="small">${esc(x.entity)} ${esc(x.id)}</td><td class="small">${esc(x.detail)}</td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">Aucune action enregistrée.</div></td></tr>'}</tbody></table></div></div>`;
 };
 
 // ---------------- Réglages (admin) ----------------
@@ -3420,7 +3420,7 @@ ROUTES.stockage = async (v) => {
   const pct = used && quota ? Math.min(100, (used / quota) * 100) : 0;
   const queue = S.queue || [];
   const last = S.lastSync ? fmtDT(S.lastSync) : '–';
-  const top = server ? Object.entries(server.collections).sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 8) : [];
+  const top = server ? Object.entries(server.collections || {}).sort((a, b) => (b[1]?.bytes || 0) - (a[1]?.bytes || 0)).slice(0, 8) : [];
   v.innerHTML = `<div class="head"><div><h1>Stockage et synchronisation</h1>
     <p class="muted small" style="margin:.3rem 0 0">Ce que l'appareil garde hors ligne, ce qui attend l'envoi et ce que le serveur contient réellement.</p></div>
     <button class="btn primary" id="sync-now">${ICON.activity} Synchroniser maintenant</button></div>
