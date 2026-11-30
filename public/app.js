@@ -2107,6 +2107,13 @@ ROUTES.scanner = async (v) => {
         video.onerror = () => reject(new Error('Flux vidéo illisible'));
       });
       await video.play();
+      if (video.readyState < 2 || !video.videoWidth) {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('La caméra ne fournit aucune image.')), 8000);
+          video.addEventListener('loadeddata', () => { clearTimeout(timer); resolve(); }, { once: true });
+        });
+      }
+      if (!video.videoWidth || !video.videoHeight) throw new Error('Image caméra indisponible. Fermez puis rouvrez le scanner.');
       startButton.classList.add('hidden');
       message.textContent = 'Caméra active — placez le QR code dans le cadre.';
       let detector = null;
