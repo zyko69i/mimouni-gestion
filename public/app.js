@@ -3369,6 +3369,7 @@ ROUTES.partages = async (v) => {
       ...((equipment || []).map((e) => ['equipement:' + e.id, 'Équipement — ' + e.name + ' (' + e.id + ')'])),
       ...((documents || []).map((d) => ['document:' + d.id, 'Document — ' + d.title + (d.ref ? ' (' + d.ref + ')' : '')])),
     ];
+    if (!options.length) { toast('Aucune fiche disponible à partager. Ajoutez d’abord un chantier, un équipement ou un document.'); return; }
     formModal({
       title: 'Créer un lien de délégation',
       intro: '<p class="muted small">Le destinataire voit uniquement la fiche choisie, sans données personnelles sensibles ni montants. Le lien expire et se révoque.</p>',
