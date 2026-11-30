@@ -208,7 +208,7 @@ async function bootstrap(user) {
   const equipFilter = new Set([...allowedEq, ...[...sc.chantierIds].map((id) => 'CH-' + id)]);
   const recent = await db.recentHistory(15, equipFilter);
   const sheetsFrom = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);
-  const timesheets = (await db.list('timesheets')).filter((f) => f.date >= sheetsFrom && canSeeSheet(f, user, sc));
+  const timesheets = user.role === 'invite' ? [] : (await db.list('timesheets')).filter((f) => f.date >= sheetsFrom && canSeeSheet(f, user, sc));
   const out = {
     me: publicUser(user), company: company || { name: COMPANY }, serverTime: now(),
     chantiers: visChantiers, tasks: visTasks, technicians: visTechs, assignments: visAssign,
