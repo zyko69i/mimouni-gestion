@@ -203,7 +203,8 @@ async function bootstrap(user) {
   if (user.role === 'admin') visAssign = sc.assignments;
   else visAssign = sc.assignments.filter((a) => sc.techIds.has(a.techId) || sc.chantierIds.has(a.chantierId))
     .map((a) => (sc.chantierIds.has(a.chantierId) ? a : { ...a, chantierId: '', other: true }));
-  const visAbs = absences.filter((a) => sc.techIds.has(a.techId)).map((a) => redactAbsence(a, user));
+  const visibleAbsTechIds = user.role === 'invite' ? new Set(sc.technicians.filter((t) => t.siteId === user.siteId).map((t) => t.id)) : sc.techIds;
+  const visAbs = absences.filter((a) => visibleAbsTechIds.has(a.techId)).map((a) => redactAbsence(a, user));
   const allowedEq = equipment.filter(equipmentVisible).map((e) => e.id);
   const equipFilter = new Set([...allowedEq, ...[...sc.chantierIds].map((id) => 'CH-' + id)]);
   const recent = await db.recentHistory(15, equipFilter);
