@@ -17,7 +17,7 @@ const fmtDT = (s) => (s ? new Date(s).toLocaleString('fr-FR', { day: '2-digit', 
 const daysUntil = (s) => Math.round((parseD(s) - parseD(todayISO())) / 864e5);
 const h = (n) => (Math.round((n || 0) * 10) / 10).toLocaleString('fr-FR') + ' h';
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-const ROLE_LABEL = { admin: 'Administrateur', chef: 'Chef d\'équipe', technicien: 'Technicien' };
+const ROLE_LABEL = { admin: 'Administrateur', chef: 'Chef d\'équipe', technicien: 'Technicien', invite: 'Invité – lecture seule' };
 const TASK_STATUS = ['À faire', 'En cours', 'Bloquée', 'Terminée', 'Annulée'];
 const ABS_TYPES = ['absence', 'retard', 'congé', 'maladie', 'non-présentation'];
 const HAB_KINDS = ['Électrique (NF C 18-510)', 'Nucléaire (RP / SC / HN)', 'CACES', 'AIPR', 'SST', 'Travail en hauteur', 'Autre'];
@@ -292,7 +292,8 @@ const chantierById = (id) => DF().chantiers.find((c) => c.id === id);
 const userName = (login) => { const u = (D().users || []).find((x) => x.login === login); return u ? u.name : (login || '–'); };
 const isAdmin = () => S.me && S.me.role === 'admin';
 const isChef = () => S.me && S.me.role === 'chef';
-const isTech = () => S.me && S.me.role === 'technicien';
+const isInvite = () => S.me && S.me.role === 'invite';
+const isTech = () => S.me && (S.me.role === 'technicien' || S.me.role === 'invite');
 const demoTag = (x) => (x && x.demo ? ' <span class="pill demo">Exemple</span>' : '');
 const absLabel = (a) => (({ absence: 'Absent', retard: 'Retard', 'congé': 'Congé', maladie: 'Maladie', 'non-présentation': 'Non-présentation' }[a.type] || a.type));
 // ---- Sites (Paluel, Tricastin, Cruas…)
@@ -567,6 +568,12 @@ async function logout(expired) {
 function navGroups() {
   const r = S.me.role;
   const dashLabel = r === 'technicien' ? 'Mon activité' : 'Tableau de bord';
+  if (r === 'invite') return [{ label: 'Consultation', items: [
+    ['#/', 'home', 'Tableau de bord'], ['#/chantiers', 'site', 'Chantiers'], ['#/planning', 'cal', 'Planning'],
+    ['#/techniciens', 'users', 'Équipe'], ['#/materiel', 'box', 'Matériel'], ['#/equipements', 'scan', 'Équipements QR'],
+    ['#/scanner', 'scan', 'Scanner'], ['#/documents', 'doc', 'Bibliothèque'], ['#/courriers', 'send', 'Courriers'],
+    ['#/maintenance', 'gear', 'Maintenance'], ['#/absences', 'abs', 'Présences & absences'],
+  ] }];
   let alertCount = 0;
   try {
     if (S.data) alertCount = habAlerts().length + D().chantiers.filter(isLate).length + D().tasks.filter((t) => t.status === 'Bloquée').length;
@@ -937,7 +944,7 @@ function presentToday() {
 }
 
 ROUTES.home = async (v) => {
-  if (isTech()) return viewMyActivity(v);
+  if (isTech() && !isInvite()) return viewMyActivity(v);
   const d = D(); const day = todayISO();
   const active = d.chantiers.filter((c) => c.status === 'En cours');
   const late = d.chantiers.filter(isLate);
@@ -1243,7 +1250,7 @@ ROUTES.chantier = async (v, id) => {
     </tbody></table></div></div>
   <div class="grid g2">
     <div class="card"><h2>Matériel installé</h2>${equip.map((e) => `<div class="list"><div class="item"><a href="#/equipement/${encodeURIComponent(e.id)}">${esc(e.name)}</a><span class="muted small">${esc(e.id)}</span></div></div>`).join('') || '<p class="muted">Aucun équipement.</p>'}</div>
-    <div class="card"><div class="head"><h2>Photos, documents et remarques</h2><button class="btn sm" id="add-note">+ Ajouter</button></div>
+    <div class="card"><div class="head"><h2>Photos, documents et remarques</h2>${isInvite() ? '' : '<button class="btn sm" id="add-note">+ Ajouter</button>'}</div>
       <div class="timeline">${notes.slice().reverse().map((n) => `<div class="ev"><b>${esc(n.title || n.type)}</b> <span class="muted small">· ${esc(n.authorName)} · ${fmtDT(n.at)}</span><div>${esc(n.content)}</div>${photosHTML(n.photos)}</div>`).join('') || '<p class="muted">Rien pour l\'instant.</p>'}</div></div>
   </div>`;
   bindPhotos(v);
@@ -1434,7 +1441,7 @@ function openInterventionForm(preTech = '') {
   document.getElementById('slot-end').onchange = updateSlot;
 }
 ROUTES.techniciens = async (v) => {
-  if (isTech()) { location.hash = '#/technicien/' + S.me.technicianId; return; }
+  if (isTech() && !isInvite()) { location.hash = '#/technicien/' + S.me.technicianId; return; }
   const q = (PL.techQ || '').toLowerCase();
   const fMetier = PL.techMetier || '';
   const metiers = [...new Set(D().technicians.map((t) => t.metier).filter(Boolean))].sort();
@@ -1723,7 +1730,7 @@ ROUTES.equipement = async (v, id) => {
   };
   const ordered = hist.slice().reverse();
   v.innerHTML = `<div class="head"><div><a href="#/materiel" class="small">← Matériel</a><h1>${esc(e.name)}${demoTag(e)}</h1><span class="muted">${esc(e.id)}</span></div>${isAdmin() ? '<div class="row"><button class="btn sm" id="edit-eq">Modifier</button><button class="btn sm dark" id="print-eq">Imprimer l\'étiquette</button><button class="btn sm" style="background:#DC2626;color:#fff" id="del-eq">Supprimer</button></div>' : ''}</div>
-  <button class="btn primary bigbtn" id="add-int" style="margin-bottom:1rem">+ Ajouter une intervention, une remarque ou des photos</button>
+  ${isInvite() ? '' : '<button class="btn primary bigbtn" id="add-int" style="margin-bottom:1rem">+ Ajouter une intervention, une remarque ou des photos</button>'}
   <div class="grid g2">
     <div class="card"><h2>Identification</h2><table>
       <tr><th>Code</th><td><b>${esc(e.id)}</b></td></tr>
