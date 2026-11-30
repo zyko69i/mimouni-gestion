@@ -2354,7 +2354,7 @@ ROUTES.rapports = async (v) => {
       ${isAdmin() ? '<a class="btn dark" href="#/preuves">Ouvrir Preuves et traçabilité</a>' : '<p class="muted small">Réservé à l\'administrateur.</p>'}</div>
   </div>
   <div class="card section"><h2>${ICON.doc} Exports CSV</h2><div class="row" style="flex-wrap:wrap">${exports.map(([k, label]) => `<button class="btn sm" data-exp="${k}">${esc(label)}</button>`).join('')}</div>
-    <p class="muted small" style="margin:.6rem 0 0">Chaque export applique la période et le site choisis plus haut. Séparateur point-virgule, encodage UTF-8 avec BOM : ouverture directe dans Excel.</p></div>
+    <p class="muted small" style="margin:.6rem 0 0">La période et le site sont appliqués aux données qui comportent ces critères. Séparateur point-virgule, encodage UTF-8 avec BOM : ouverture dans Excel.</p></div>
   ${isAdmin() ? `<div class="card section"><h2>${ICON.box} Export complet (ZIP)</h2><p class="small">Toutes les données (JSON), l'historique et toutes les photos, dans un fichier ZIP daté.</p><button class="btn dark" id="x-all">Exporter tout (ZIP)</button><p class="muted small" id="x-all-msg"></p></div>` : ''}`;
   const bind = (id, key, cb) => { const el = $('#' + id, v); if (el) el.onchange = () => { PL[key] = el.value; (cb || render)(); }; };
   bind('rp-from', 'rpFrom'); bind('rp-to', 'rpTo'); bind('rp-site', 'rpSite');
