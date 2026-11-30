@@ -2358,9 +2358,11 @@ ROUTES.rapports = async (v) => {
   ${isAdmin() ? `<div class="card section"><h2>${ICON.box} Export complet (ZIP)</h2><p class="small">Toutes les données (JSON), l'historique et toutes les photos, dans un fichier ZIP daté.</p><button class="btn dark" id="x-all">Exporter tout (ZIP)</button><p class="muted small" id="x-all-msg"></p></div>` : ''}`;
   const bind = (id, key, cb) => { const el = $('#' + id, v); if (el) el.onchange = () => { PL[key] = el.value; (cb || render)(); }; };
   bind('rp-from', 'rpFrom'); bind('rp-to', 'rpTo'); bind('rp-site', 'rpSite');
-  $('#rp-pdf', v).onclick = async () => { try { await rapportPDF({ from, to, site: fSite }); } catch (e) { toast(e.message); } };
-  $('#rp-go', v).onclick = async () => { const c = chantierById($('#rp-ch', v).value); if (c) { try { await chantierPDF(c); } catch (e) { toast(e.message); } } };
-  $$('[data-exp]', v).forEach((b) => (b.onclick = () => {
+  const validPeriod = () => { if (from > to) { toast('La date « Du » doit être antérieure ou égale à la date « Au ».'); return false; } return true; };
+  $('#rp-pdf', v).onclick = async () => { if (!validPeriod()) return; const b = $('#rp-pdf', v); b.disabled = true; try { await rapportPDF({ from, to, site: fSite }); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
+  $('#rp-go', v).onclick = async () => { if (!validPeriod()) return; const b = $('#rp-go', v); const c = chantierById($('#rp-ch', v).value); if (c) { b.disabled = true; try { await chantierPDF(c); } catch (e) { toast(e.message); } finally { b.disabled = false; } } };
+  $('[data-exp]', v).forEach((b) => (b.onclick = () => {
+    if (!validPeriod()) return;
     const def = exports.find(([k]) => k === b.dataset.exp); if (!def) return;
     const rows = def[2]();
     download(`${def[0]}-${from}_${to}.csv`, new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
