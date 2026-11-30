@@ -3447,14 +3447,19 @@ ROUTES.stockage = async (v) => {
   </div>`;
   $('#sync-now', v).onclick = async () => {
     if (!navigator.onLine) return toast('Hors ligne : la synchronisation reprendra à la reconnexion.');
-    await sendQueue(); await refresh(); toast('Synchronisation effectuée');
+    const btn = $('#sync-now', v); btn.disabled = true;
+    try { await sendQueue(); await refresh(); toast('Synchronisation effectuée'); }
+    catch (err) { toast(err.message || 'Synchronisation impossible'); }
+    finally { btn.disabled = false; }
   };
   $('#clear-local', v).onclick = async () => {
     if (!(await confirmBox('Vider la copie locale (cache de l\'appareil) ? Aucune donnée du serveur n\'est supprimée. Les actions en attente seront perdues : vérifiez qu\'il n\'y en a pas.', 'Vider la copie locale'))) return;
     if ((S.queue || []).length) return toast('Des actions sont encore en attente : envoyez-les avant de vider.');
-    await idb.clear().catch(() => {});
-    try { const names = await caches.keys(); await Promise.all(names.map((n) => caches.delete(n))); } catch { /* */ }
-    toast('Copie locale vidée'); await refresh();
+    try {
+      await idb.clear();
+      try { const names = await caches.keys(); await Promise.all(names.map((n) => caches.delete(n))); } catch { /* Cache API indisponible */ }
+      toast('Copie locale vidée'); await refresh();
+    } catch (err) { toast(err.message || 'Impossible de vider la copie locale'); }
   };
   const qd = $('#queue-detail', v); if (qd) qd.onclick = () => modal(`<h2>File d'attente</h2>${queue.length ? `<div class="list">${queue.map((q) => `<div class="item"><span style="flex:1;min-width:0"><b>${esc(q.label || q.path)}</b><br><span class="muted small">${esc(q.method)} ${esc(q.path)} · ${fmtDT(q.at)}</span></span></div>`).join('')}</div>` : '<p class="muted">Aucune action en attente.</p>'}<div class="actions"><button class="btn" data-close>Fermer</button></div>`);
   paintStatus();
