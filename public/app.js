@@ -1777,7 +1777,21 @@ ROUTES.equipement = async (v, id) => {
   bindPhotos(v);
   const on = (s, f) => { const el = $(s, v); if (el) el.onclick = f; };
   on('#edit-eq', () => equipForm(e));
-  on('#del-eq', async () => { if (await confirmBox(`Supprimer définitivement l\'équipement « ${esc(e.name)} » ? Cette action est irréversible.`, 'Supprimer')) { await api('DELETE', 'equipment/' + e.id); toast('Équipement supprimé'); location.hash = '#/materiel'; refresh(); } });
+  on('#del-eq', async () => {
+    const button = $('#del-eq', v);
+    if (!button || button.disabled) return;
+    if (!(await confirmBox(`Supprimer définitivement l\\'équipement « ${esc(e.name)} » ? Cette action est irréversible.`, 'Supprimer'))) return;
+    button.disabled = true;
+    try {
+      await api('DELETE', 'equipment/' + encodeURIComponent(e.id));
+      toast('Équipement supprimé');
+      location.hash = '#/materiel';
+      refresh();
+    } catch (err) {
+      toast(err?.message || 'Suppression impossible. Réessayez.');
+      button.disabled = false;
+    }
+  });
   on('#print-eq', () => printLabel(e));
   on('#add-int', () => formModal({ title: 'Nouvelle saisie – ' + e.name, fields: [
     { name: 'type', label: 'Type', type: 'select', options: [['intervention', 'Intervention'], ['remarque', 'Remarque'], ['photo', 'Photos']] },
