@@ -2684,7 +2684,7 @@ const eur = (n) => (Number(n) || 0).toLocaleString('fr-FR', { style: 'currency',
 const vehLabel = (id) => { const x = (DF().vehicles || []).find((q) => q.id === id); return x ? x.plate : (id || '–'); };
 const vehOptions = () => [['', '– Choisir –'], ...(DF().vehicles || []).map((x) => [x.id, x.plate + ' · ' + vehName(x)])];
 const techOptions = () => [['', '– Choisir –'], ...DF().technicians.filter((t) => t.active !== false).map((t) => [t.id, t.firstName + ' ' + t.lastName])];
-const chOptions = () => [['', '– Aucun –'], ...D().chantiers.map((c) => [c.id, c.name])];
+const chOptions = () => [['', '– Aucun –'], ...DF().chantiers.map((c) => [c.id, c.name])];
 const SERVICE_TYPES = ['Vidange', 'Pneumatiques', 'Freins', 'Batterie', 'Révision', 'Courroie', 'Contrôle technique', 'Contre-visite', 'Contrôle périodique', 'Réparation', 'Sinistre', 'Immobilisation', 'Assurance'];
 const REGS = {
   carburant: { api: 'fuel', title: 'Carburant et dépenses', sub: 'Pleins, consommations calculées et incohérences signalées.', neu: 'Nouveau plein', canWrite: () => isAdmin() || isChef(),
