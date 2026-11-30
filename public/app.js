@@ -978,7 +978,7 @@ ROUTES.home = async (v) => {
   const alertsRows = (() => {
     const rows = [];
     habs.slice(0, 3).forEach(({ t, hb, st }) => rows.push(`<a class="item" href="#/technicien/${t.id}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0">${ICON.shield}<b>${esc(t.firstName + ' ' + t.lastName)}</b> – ${esc(hb.symbol || hb.kind)}</span><span class="pill ${st.cls}">${esc(st.label)}</span></a>`));
-    late.slice(0, 2).forEach((c) => rows.push(`<a class="item" href="#/chantier/${c.id}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0">${ICON.site}<b>${esc(c.name)}</b> – échéance dépassée</span><span class="pill red">Retard</span></a>`));
+    late.slice(0, 2).forEach((c) => rows.push(`<a class="item" href="#/chantier/${encodeURIComponent(c.id)}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0">${ICON.site}<b>${esc(c.name)}</b> – échéance dépassée</span><span class="pill red">Retard</span></a>`));
     blocked.slice(0, 2).forEach((t) => rows.push(`<a class="item" href="#/chantier/${t.chantierId}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0">${ICON.alert}<b>${esc(t.title)}</b> – tâche bloquée</span><span class="pill red">Bloquée</span></a>`));
     return rows.length ? `<div class="list">${rows.join('')}</div>` : `<div class="empty">${ICON.check}Aucune alerte prioritaire. Tout est sous contrôle.</div>`;
   })();
@@ -1165,7 +1165,7 @@ ROUTES.chantiers = async (v) => {
       <div class="seg">${[['all', 'Tous'], ['cours', 'En cours'], ['termine', 'Terminés'], ['retard', 'En retard']].map(([k, l]) => `<button class="${filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
     </div>
   </div>
-  ${filtered.length ? `<div class="grid g3">${filtered.map((c) => { const p = progressOf(c.id); const late = isLate(c); const team = (c.team || []).length; const eq = D().equipment.filter((e) => e.chantierId === c.id).length; return `<a class="card ch-card" href="#/chantier/${c.id}">
+  ${filtered.length ? `<div class="grid g3">${filtered.map((c) => { const p = progressOf(c.id); const late = isLate(c); const team = (c.team || []).length; const eq = D().equipment.filter((e) => e.chantierId === c.id).length; return `<a class="card ch-card" href="#/chantier/${encodeURIComponent(c.id)}">
     <div class="row" style="justify-content:space-between;align-items:flex-start;gap:.6rem"><b style="font-size:1rem;letter-spacing:-.01em">${esc(c.name)}</b><span class="row" style="gap:.35rem">${sitePill(c.siteId)}${statusPill(c.status)}</span></div>
     <p class="muted small" style="margin:.35rem 0 .9rem;min-height:1.1rem">${esc(c.client || 'Sans client')}${c.address ? ' · ' + esc(c.address) : ''}</p>
     <div class="row" style="justify-content:space-between;font-size:.78rem;margin-bottom:.45rem"><span class="muted">Avancement</span><b>${String(p.pct).replace('.', ',')} %</b></div>
@@ -1191,14 +1191,14 @@ function chantierForm(c = null) {
       { name: 'start', label: 'Date de début', type: 'date', value: c?.start },
       { name: 'endPlanned', label: 'Date de fin prévue', type: 'date', value: c?.endPlanned },
       { name: 'status', label: 'Statut', type: 'select', options: ['En préparation', 'En cours', 'Clôture proposée', 'Clôturé'], value: c?.status || 'En préparation' },
-      { name: 'team', label: 'Équipe', type: 'checks', options: D().technicians.filter((t) => t.active !== false).map((t) => [t.id, t.firstName + ' ' + t.lastName]), value: c?.team || [] },
+      { name: 'team', label: 'Équipe', type: 'checks', options: DF().technicians.filter((t) => t.active !== false).map((t) => [t.id, t.firstName + ' ' + t.lastName]), value: c?.team || [] },
       { name: 'critical', label: 'Chantier critique (tout élément non conforme bloque l\'affectation)', type: 'select', options: [['0', 'Non'], ['1', 'Oui, critique']], value: c?.critical ? '1' : '0' },
       { name: 'description', label: 'Description', type: 'textarea', value: c?.description },
     ],
     onSubmit: async (vals) => {
       vals.critical = vals.critical === '1';
       const r = c ? await api('PUT', 'chantiers/' + c.id, vals) : await api('POST', 'chantiers', vals);
-      toast(c ? 'Chantier modifié' : 'Chantier créé'); await loadData(); location.hash = '#/chantier/' + r.id; render();
+      toast(c ? 'Chantier modifié' : 'Chantier créé'); await loadData(); location.hash = '#/chantier/' + encodeURIComponent(r.id); render();
     },
   });
 }
@@ -1207,8 +1207,8 @@ ROUTES.chantier = async (v, id) => {
   const c = chantierById(id);
   if (!c) { v.innerHTML = '<div class="card"><p class="err">Chantier introuvable ou non autorisé.</p><a href="#/chantiers">Retour</a></div>'; return; }
   const p = progressOf(c.id); const est = estimateOf(c);
-  const tasks = D().tasks.filter((t) => t.chantierId === c.id).sort((a, b) => (a.end || '').localeCompare(b.end || ''));
-  const equip = D().equipment.filter((e) => e.chantierId === c.id);
+  const tasks = DF().tasks.filter((t) => t.chantierId === c.id).sort((a, b) => (a.end || '').localeCompare(b.end || ''));
+  const equip = DF().equipment.filter((e) => e.chantierId === c.id);
   const canTask = isAdmin() || (isChef() && c.chefId === S.me.login);
   let notes = [];
   try { notes = await api('GET', `chantiers/${c.id}/notes`); await idb.set('notes-' + c.id, notes); } catch { notes = (await idb.get('notes-' + c.id)) || []; }
@@ -1242,18 +1242,18 @@ ROUTES.chantier = async (v, id) => {
     ${tasks.map((t) => { const mine = isTech() && t.assignee === S.me.technicianId; const edit = canTask || mine; return `<tr><td>${esc(t.title)}${t.status === 'Bloquée' ? `<br><span class="small err">Bloquée : ${esc(t.blockReason)}</span>` : ''}${t.conflicts && t.conflicts.length && !isTech() ? '<br><span class="pill orange">Conflit de modification signalé</span>' : ''}</td><td>${statusPill(t.status)}</td><td>${h(t.plannedHours)}</td><td>${h(realH(t))}</td><td>${fmtD(t.end)} ${taskLate(t) ? '<span class="pill red">Retard</span>' : ''}</td><td>${esc(techName(t.assignee))}</td><td>${edit ? `<button class="btn sm" data-task="${t.id}">Mettre à jour</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">Aucune tâche.</td></tr>'}
     </tbody></table></div></div>
   <div class="grid g2">
-    <div class="card"><h2>Matériel installé</h2>${equip.map((e) => `<div class="list"><div class="item"><a href="#/equipement/${e.id}">${esc(e.name)}</a><span class="muted small">${esc(e.id)}</span></div></div>`).join('') || '<p class="muted">Aucun équipement.</p>'}</div>
+    <div class="card"><h2>Matériel installé</h2>${equip.map((e) => `<div class="list"><div class="item"><a href="#/equipement/${encodeURIComponent(e.id)}">${esc(e.name)}</a><span class="muted small">${esc(e.id)}</span></div></div>`).join('') || '<p class="muted">Aucun équipement.</p>'}</div>
     <div class="card"><div class="head"><h2>Photos, documents et remarques</h2><button class="btn sm" id="add-note">+ Ajouter</button></div>
       <div class="timeline">${notes.slice().reverse().map((n) => `<div class="ev"><b>${esc(n.title || n.type)}</b> <span class="muted small">· ${esc(n.authorName)} · ${fmtDT(n.at)}</span><div>${esc(n.content)}</div>${photosHTML(n.photos)}</div>`).join('') || '<p class="muted">Rien pour l\'instant.</p>'}</div></div>
   </div>`;
   bindPhotos(v);
   const on = (sel, fn) => { const el = $(sel, v); if (el) el.onclick = fn; };
   on('#edit-ch', () => chantierForm(c));
-  on('#del-ch', async () => { if (await confirmBox(`Supprimer définitivement le chantier « ${esc(c.name)} » ? Cette action est irréversible.`, 'Supprimer')) { await api('DELETE', 'chantiers/' + c.id); toast('Chantier supprimé'); location.hash = '#/chantiers'; refresh(); } });
+  on('#del-ch', async () => { const b = $('#del-ch', v); if (await confirmBox(`Supprimer définitivement le chantier « ${esc(c.name)} » ? Cette action est irréversible.`, 'Supprimer')) { if (b) b.disabled = true; try { await api('DELETE', 'chantiers/' + encodeURIComponent(c.id)); toast('Chantier supprimé'); location.hash = '#/chantiers'; refresh(); } catch (e) { toast(e.message || 'Suppression impossible'); if (b) b.disabled = false; } } });
   on('#pdf', () => chantierPDF(c));
   on('#propose', async () => { if (await confirmBox('Proposer la clôture de ce chantier à l\'administrateur ?')) { try { await api('PUT', 'chantiers/' + c.id, { status: 'Clôture proposée' }); } catch (e) { return alertBox(e.message, 'Clôture impossible pour l\'instant'); } toast('Clôture proposée'); refresh(); } });
   on('#close-ch', async () => { if (await confirmBox('Valider la clôture ? Le chantier passera en « Clôturé » (archivé, jamais effacé).')) { try { await api('PUT', 'chantiers/' + c.id, { status: 'Clôturé' }); } catch (e) { return alertBox(e.message, 'Clôture impossible pour l\'instant'); } toast('Chantier clôturé'); refresh(); } });
-  on('#team', () => formModal({ title: 'Équipe du chantier', fields: [{ name: 'team', label: 'Techniciens', type: 'checks', options: D().technicians.filter((t) => t.active !== false).map((t) => [t.id, t.firstName + ' ' + t.lastName]), value: c.team || [] }], onSubmit: async (vals) => { await api('PUT', 'chantiers/' + c.id, { team: vals.team }); toast('Équipe mise à jour'); refresh(); } }));
+  on('#team', () => formModal({ title: 'Équipe du chantier', fields: [{ name: 'team', label: 'Techniciens', type: 'checks', options: DF().technicians.filter((t) => t.active !== false).map((t) => [t.id, t.firstName + ' ' + t.lastName]), value: c.team || [] }], onSubmit: async (vals) => { await api('PUT', 'chantiers/' + c.id, { team: vals.team }); toast('Équipe mise à jour'); refresh(); } }));
   on('#new-task', () => taskForm(c));
   on('#add-note', () => formModal({ title: 'Ajouter au chantier', fields: isTech() ? [{ name: 'photos', label: 'Photos', type: 'photos', capture: true }, { name: 'content', label: 'Légende', type: 'textarea' }] : [{ name: 'title', label: 'Titre (ex. plan, schéma électrique, remarque)' }, { name: 'content', label: 'Texte', type: 'textarea' }, { name: 'photos', label: 'Photos / scans de plans', type: 'photos' }], onSubmit: async (vals) => { await api('POST', `chantiers/${c.id}/notes`, vals); toast('Ajouté'); refresh(); } }));
   $$('[data-task]', v).forEach((b) => (b.onclick = () => taskUpdate(D().tasks.find((t) => t.id === b.dataset.task), c)));
@@ -1646,7 +1646,7 @@ ROUTES.materiel = async (v) => {
       ${donut(cats.map((c, i) => ({ l: c, v: all.filter((e) => (e.category || e.type) === c).length, c: PALETTE[i % PALETTE.length] })), { center: all.length, sub: 'fiches' })}</div>
     <div class="card"><h2>${ICON.bell} Contrôles à planifier ${alertEq.length ? `<span class="pill orange" style="margin-left:auto">${alertEq.length}</span>` : ''}</h2>
       <p class="muted small" style="margin:-.3rem 0 .9rem">Équipements dont le prochain contrôle est passé ou proche.</p>
-      ${alertEq.length ? `<div class="list">${alertEq.slice(0, 7).map((e) => `<a class="item" href="#/equipement/${e.id}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0"><b>${esc(e.name)}</b><br><span class="muted small">${esc(e.id)} · ${esc(siteName(e.siteId || siteOfChantier(e.chantierId)))}</span></span><span class="pill ${daysUntil(e.nextControl) < 0 ? 'red' : 'orange'}">${daysUntil(e.nextControl) < 0 ? 'Dépassé' : 'J-' + daysUntil(e.nextControl)}</span></a>`).join('')}</div>` : `<div class="empty">${ICON.check}Aucun contrôle en retard.</div>`}</div>
+      ${alertEq.length ? `<div class="list">${alertEq.slice(0, 7).map((e) => `<a class="item" href="#/equipement/${encodeURIComponent(e.id)}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0"><b>${esc(e.name)}</b><br><span class="muted small">${esc(e.id)} · ${esc(siteName(e.siteId || siteOfChantier(e.chantierId)))}</span></span><span class="pill ${daysUntil(e.nextControl) < 0 ? 'red' : 'orange'}">${daysUntil(e.nextControl) < 0 ? 'Dépassé' : 'J-' + daysUntil(e.nextControl)}</span></a>`).join('')}</div>` : `<div class="empty">${ICON.check}Aucun contrôle en retard.</div>`}</div>
   </div>
   <div class="card section">
     <div class="toolbar"><input class="inp" id="eqq" placeholder="Rechercher (désignation, code, type, emplacement)…" value="${esc(PL.eqQ || '')}"><select class="inp" id="eqcat" aria-label="Filtrer par catégorie"><option value="">Toutes les catégories</option>${cats.map((c) => `<option value="${esc(c)}" ${fCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
@@ -2289,7 +2289,7 @@ async function chantierPDF(c) {
   section('Tâches');
   table([{ t: 'Tâche', w: 66 }, { t: 'Statut', w: 24 }, { t: 'Prévu', w: 18 }, { t: 'Réalisé', w: 18 }, { t: 'Échéance', w: 22 }, { t: 'Affecté à', w: 32 }],
     D().tasks.filter((t) => t.chantierId === c.id).map((t) => [t.title + (t.status === 'Bloquée' ? ' (bloquée : ' + t.blockReason + ')' : ''), t.status, h(t.plannedHours), h(realH(t)), fmtD(t.end), techName(t.assignee)]));
-  const equip = D().equipment.filter((e) => e.chantierId === c.id);
+  const equip = DF().equipment.filter((e) => e.chantierId === c.id);
   section('Équipements installés');
   if (equip.length) table([{ t: 'Code', w: 28 }, { t: 'Désignation', w: 70 }, { t: 'Type', w: 30 }, { t: 'Emplacement', w: 52 }], equip.map((e) => [e.id, e.name, e.type, e.location]));
   else kv('', 'Aucun équipement enregistré.');
@@ -2907,7 +2907,7 @@ ROUTES.alertes = async (v) => {
   const sec = (t, items) => `<div class="card"><h2>${esc(t)} <span class="pill ${items.length ? 'red' : 'green'}">${items.length}</span></h2>${items.join('') || '<p class="muted">Rien à signaler.</p>'}</div>`;
   v.innerHTML = `<div class="head"><h1>Alertes</h1></div><div class="grid g2">
   ${sec('Habilitations à renouveler', habs.map(({ t, hb, st }) => `<div class="list"><div class="item"><span>Habilitation <b>${esc(hb.symbol || hb.kind)}</b> de <a href="#/technicien/${t.id}">${esc(t.firstName + ' ' + t.lastName)}</a> – ${st.level === 3 ? 'expirée depuis le' : 'expire le'} ${fmtD(hb.expires)}</span><span class="pill ${st.cls}">${esc(st.label)}</span></div></div>`))}
-  ${sec('Chantiers en retard', late.map((c) => `<div class="list"><div class="item"><a href="#/chantier/${c.id}">${esc(c.name)}</a><span class="small">fin prévue ${fmtD(c.endPlanned)}</span></div></div>`))}
+  ${sec('Chantiers en retard', late.map((c) => `<div class="list"><div class="item"><a href="#/chantier/${encodeURIComponent(c.id)}">${esc(c.name)}</a><span class="small">fin prévue ${fmtD(c.endPlanned)}</span></div></div>`))}
   ${sec('Tâches bloquées', blocked.map((t) => `<div class="list"><div class="item"><a href="#/chantier/${t.chantierId}">${esc(t.title)}</a><span class="small">${esc(t.blockReason)}</span></div></div>`))}
   ${sec('Conflits de planning', conf.map(({ a, c }) => `<div class="list"><div class="item"><span>${esc(techName(a.techId))} – ${fmtD(a.date)}</span><span class="small">${esc(c.join(', '))}</span></div></div>`))}
   ${regAlerts.length ? sec('Sécurité, parc, frais, stocks et autres modules', regAlerts.map((a) => `<div class="list"><div class="item"><span><span class="pill ${a.level}">${esc(a.module)}</span> ${esc(a.msg)}</span><a class="small" href="${esc(a.href)}">Ouvrir</a></div></div>`)) : ''}
