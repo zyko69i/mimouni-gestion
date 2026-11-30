@@ -3865,11 +3865,16 @@ ROUTES.preuves = async (v) => {
   bindPr('pr-from', 'prFrom'); bindPr('pr-to', 'prTo'); bindPr('pr-entity', 'prEntity');
   const ac = $('#pr-actor', v); if (ac) ac.onchange = () => { PL.prActor = ac.value; };
   $('#pr-verify', v).onclick = async () => {
-    const r = await api('GET', 'preuves/verify');
-    toast(r.intact ? `Contenus intègres : ${r.checked} entrées vérifiées${r.legacy ? ', ' + r.legacy + ' antérieure(s) au chaînage' : ''}${r.ruptures.length ? ', ' + r.ruptures.length + ' maillon(s) rompu(s)' : ''}.` : `${r.anomalies.length} contenu(s) altéré(s) : à analyser sans délai.`, 9000);
-    render();
+    const btn = $('#pr-verify', v); btn.disabled = true;
+    try { const r = await api('GET', 'preuves/verify');
+      toast(r.intact ? `Contenus intègres : ${r.checked} entrées vérifiées${r.legacy ? ', ' + r.legacy + ' antérieure(s) au chaînage' : ''}${r.ruptures.length ? ', ' + r.ruptures.length + ' maillon(s) rompu(s)' : ''}.` : `${r.anomalies.length} contenu(s) altéré(s) : à analyser sans délai.`, 9000);
+      render();
+    } catch (err) { toast(err.message || 'Vérification impossible'); btn.disabled = false; }
   };
   $('#pr-pack', v).onclick = async () => {
+    if (from && to && from > to) return toast('La date de début doit précéder la date de fin.');
+    const btn = $('#pr-pack', v); btn.disabled = true;
+    try {
     const qs = new URLSearchParams({ from, to });
     if (entity) qs.set('entity', entity);
     if (actor) qs.set('actor', actor);
@@ -3880,6 +3885,7 @@ ROUTES.preuves = async (v) => {
     download(`paquet-preuves-${todayISO()}.csv`, new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
     toast(`${bundle.entries.length} entrée(s) exportée(s), contenus ${bundle.verification.intact ? 'intègres' : 'altérés'}`, 8000);
     await preuvePDF(bundle);
+    } catch (err) { toast(err.message || 'Création du paquet impossible'); } finally { btn.disabled = false; }
   };
   $('#tr-go', v).onclick = async () => {
     const type = $('#tr-type', v).value; const id = $('#tr-id', v).value.trim();
