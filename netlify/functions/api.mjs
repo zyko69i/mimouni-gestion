@@ -420,7 +420,15 @@ async function route(req) {
   if (r0 === 'public' && r1 === 'share' && r2 && m === 'GET') return openShare(r2);
   if (r0 === 'public' && r1 === 'e' && r2 && m === 'GET') {
     const e = await db.get('equipment', r2);
-    return e ? ok({ id: e.id, name: e.name }) : notFound('Équipement inconnu.');
+    if (!e) return notFound('Équipement inconnu.');
+    if (e.qrDisabled) return json(410, { error: 'Cette étiquette QR a été désactivée.' });
+    const rawVersion = new URL(req.url).searchParams.get('v');
+    const requestedVersion = rawVersion ? Number(rawVersion) : 0;
+    const currentVersion = Number(e.qrVersion || 1);
+    if ((rawVersion && (!Number.isInteger(requestedVersion) || requestedVersion < 1)) || (requestedVersion ? requestedVersion !== currentVersion : currentVersion !== 1)) {
+      return json(410, { error: 'Cette étiquette QR est périmée. Demandez une nouvelle impression.' });
+    }
+    return ok({ id: e.id, name: e.name, qrVersion: currentVersion, qrDisabled: false });
   }
 
   const user = await authenticate(req);
