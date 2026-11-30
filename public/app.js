@@ -1968,10 +1968,10 @@ function docDetail(doc) {
       ${canEdit ? `<button class="btn" id="dd-review">Marquer comme revu</button><button class="btn" id="dd-version">Nouvelle version</button><button class="btn primary" id="dd-edit">Modifier</button>` : ''}
       ${isAdmin() ? `<button class="btn" id="dd-archive">Archiver</button>` : ''}
     </div>`, (root, close) => {
-    const rv = $('#dd-review', root); if (rv) rv.onclick = async () => { close(); await api('POST', 'documents/' + doc.id + '/review', {}); toast('Revue enregistrée : prochaine échéance dans un an'); await refresh(); };
+    const rv = $('#dd-review', root); if (rv) rv.onclick = async () => { rv.disabled = true; try { await api('POST', 'documents/' + encodeURIComponent(doc.id) + '/review', {}); close(); toast('Revue enregistrée : prochaine échéance dans un an'); await refresh(); } catch (e) { rv.disabled = false; toast(e.message || 'Impossible d’enregistrer la revue'); } };
     const nv = $('#dd-version', root); if (nv) nv.onclick = () => { close(); docVersion(doc); };
     const ed = $('#dd-edit', root); if (ed) ed.onclick = () => { close(); docForm(doc); };
-    const ar = $('#dd-archive', root); if (ar) ar.onclick = async () => { if (!(await confirmBox('Archiver ce document ? Il reste consultable dans l\'historique, jamais supprimé.', 'Archiver'))) return; close(); await api('DELETE', 'documents/' + doc.id); toast('Document archivé'); await refresh(); };
+    const ar = $('#dd-archive', root); if (ar) ar.onclick = async () => { if (!(await confirmBox('Archiver ce document ? Il reste consultable dans l\'historique, jamais supprimé.', 'Archiver'))) return; ar.disabled = true; try { await api('DELETE', 'documents/' + encodeURIComponent(doc.id)); close(); toast('Document archivé'); await refresh(); } catch (e) { ar.disabled = false; toast(e.message || 'Impossible d’archiver le document'); } };
   });
 }
 function docVersion(doc) {
