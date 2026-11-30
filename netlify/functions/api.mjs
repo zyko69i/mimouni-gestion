@@ -1220,7 +1220,7 @@ async function route(req) {
 
   // ----- Photos -----
   if (r0 === 'photos' && r1 && m === 'GET') {
-    if (user.role === 'invite') {
+    if (user.role === 'invite' || user.role === 'technicien') {
       const sc = await scope(user);
       const visible = new Set();
       const eqs = (await db.list('equipment')).filter((e) => canSeeEquipmentRecord(e, user, sc));
