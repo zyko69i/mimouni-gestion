@@ -2956,7 +2956,7 @@ ROUTES.reglages = async (v) => {
     { name: 'technicianId', label: 'Fiche technicien liée', type: 'select', options: [['', '– Aucune –'], ...D().technicians.map((t) => [t.id, t.firstName + ' ' + t.lastName])], value: u.technicianId },
     { name: 'active', label: 'Accès', type: 'select', options: [['1', 'Actif'], ['0', 'Désactivé (départ)']], value: u.active ? '1' : '0' },
     { name: 'password', label: 'Nouveau mot de passe (laisser vide pour ne pas changer)', autocomplete: 'off' },
-  ], onSubmit: async (vals) => { const body = { name: vals.name, role: vals.role, technicianId: vals.technicianId, active: vals.active === '1' }; if (vals.password) body.password = vals.password; await api('PUT', 'users/' + u.login, body); toast('Compte mis à jour'); refresh(); } }); }));
+  ], onSubmit: async (vals) => { const body = { name: vals.name, role: vals.role, technicianId: vals.technicianId, active: vals.active === '1' }; if (vals.password) body.password = vals.password; await api('PUT', 'users/' + encodeURIComponent(u.login), body); toast('Compte mis à jour'); refresh(); } }); }));
   $('#bk-now', v).onclick = async () => { const b = $('#bk-now', v); b.disabled = true; try { const r = await api('POST', 'backups'); toast('Sauvegarde créée : ' + r.name); render(); } catch (e) { toast(e.message || 'Sauvegarde impossible'); } finally { b.disabled = false; } };
   $$('[data-restore]', v).forEach((b) => (b.onclick = () => formModal({ title: 'Restaurer une sauvegarde', submitLabel: 'Restaurer maintenant',
     intro: `<div class="notice"><b>Attention :</b> le logiciel va revenir <b>exactement</b> à l'état de la sauvegarde « ${esc(b.dataset.restore)} ». Tout ce qui a été créé ou modifié depuis (chantiers, tâches, heures, absences, matériel, historique, comptes) sera <b>retiré</b>. Une sauvegarde de sécurité de l'état actuel est faite juste avant. Le compte administrateur actuel est conservé.</div>`,
@@ -3541,14 +3541,24 @@ async function mountNotifCard(slot) {
     },
   });
   $('#notif-test', slot).onclick = async () => {
-    const r = await api('POST', 'notifications/test', {});
-    toast(r.status === 'envoyé' ? 'Message de test envoyé à ' + r.to : 'Test non envoyé : ' + (r.error || r.status), 7000);
-    mountNotifCard(slot);
+    const btn = $('#notif-test', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/test', {});
+      toast(r.status === 'envoyé' ? 'Message de test envoyé à ' + r.to : 'Test non envoyé : ' + (r.error || r.status), 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi du test impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
   };
   $('#notif-digest', slot).onclick = async () => {
-    const r = await api('POST', 'notifications/digest', {});
-    toast('Synthèse : ' + (r.status || '') + ' — ' + (r.total ?? 0) + ' point(s)', 7000);
-    mountNotifCard(slot);
+    const btn = $('#notif-digest', slot); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', 'notifications/digest', {});
+      toast('Synthèse : ' + (r.status || '') + ' — ' + (r.total ?? 0) + ' point(s)', 7000);
+      await mountNotifCard(slot);
+    } catch (e) { toast(e.message || 'Envoi de la synthèse impossible', 7000); }
+    finally { if (btn.isConnected) btn.disabled = false; }
   };
 }
 
