@@ -977,9 +977,9 @@ ROUTES.home = async (v) => {
     : '<div class="empty">Aucune affectation aujourd\'hui.</div>';
   const alertsRows = (() => {
     const rows = [];
-    habs.slice(0, 3).forEach(({ t, hb, st }) => rows.push(`<a class="item" href="#/technicien/${t.id}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0">${ICON.shield}<b>${esc(t.firstName + ' ' + t.lastName)}</b> – ${esc(hb.symbol || hb.kind)}</span><span class="pill ${st.cls}">${esc(st.label)}</span></a>`));
+    habs.slice(0, 3).forEach(({ t, hb, st }) => rows.push(`<a class="item" href="#/technicien/${encodeURIComponent(t.id)}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0">${ICON.shield}<b>${esc(t.firstName + ' ' + t.lastName)}</b> – ${esc(hb.symbol || hb.kind)}</span><span class="pill ${st.cls}">${esc(st.label)}</span></a>`));
     late.slice(0, 2).forEach((c) => rows.push(`<a class="item" href="#/chantier/${encodeURIComponent(c.id)}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0">${ICON.site}<b>${esc(c.name)}</b> – échéance dépassée</span><span class="pill red">Retard</span></a>`));
-    blocked.slice(0, 2).forEach((t) => rows.push(`<a class="item" href="#/chantier/${t.chantierId}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0">${ICON.alert}<b>${esc(t.title)}</b> – tâche bloquée</span><span class="pill red">Bloquée</span></a>`));
+    blocked.slice(0, 2).forEach((t) => rows.push(`<a class="item" href="#/chantier/${encodeURIComponent(t.chantierId)}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0">${ICON.alert}<b>${esc(t.title)}</b> – tâche bloquée</span><span class="pill red">Bloquée</span></a>`));
     return rows.length ? `<div class="list">${rows.join('')}</div>` : `<div class="empty">${ICON.check}Aucune alerte prioritaire. Tout est sous contrôle.</div>`;
   })();
   v.innerHTML = `
@@ -1046,7 +1046,7 @@ ROUTES.home = async (v) => {
     <div class="card">
       <h2>${ICON.shield} Habilitations à renouveler</h2>
       <p class="muted small" style="margin:-.3rem 0 .9rem">Échéances des 60 prochains jours.</p>
-      ${habs.length ? `<div class="list">${habs.map(({ t, hb, st }) => `<a class="item" href="#/technicien/${t.id}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0"><b>${esc(t.firstName + ' ' + t.lastName)}</b><br><span class="muted small">${esc(hb.symbol || hb.kind)} – ${fmtD(hb.expires)}</span></span><span class="pill ${st.cls}">${esc(st.label)}</span></a>`).join('')}</div>` : `<div class="empty">${ICON.check}Aucune habilitation à renouveler dans les 60 jours.</div>`}
+      ${habs.length ? `<div class="list">${habs.map(({ t, hb, st }) => `<a class="item" href="#/technicien/${encodeURIComponent(t.id)}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0"><b>${esc(t.firstName + ' ' + t.lastName)}</b><br><span class="muted small">${esc(hb.symbol || hb.kind)} – ${fmtD(hb.expires)}</span></span><span class="pill ${st.cls}">${esc(st.label)}</span></a>`).join('')}</div>` : `<div class="empty">${ICON.check}Aucune habilitation à renouveler dans les 60 jours.</div>`}
     </div>
   </div>
   <div class="grid g23 section">
@@ -1079,7 +1079,7 @@ function recentFeed() {
   return `<div class="timeline">${r.map((e) => {
     const eq = D().equipment.find((x) => x.id === e.equipId);
     const ch = e.chantierId ? chantierById(e.chantierId) : null;
-    const target = eq ? `<a href="#/equipement/${eq.id}">${esc(eq.name)}</a>` : ch ? `<a href="#/chantier/${ch.id}">${esc(ch.name)}</a>` : '';
+    const target = eq ? `<a href="#/equipement/${encodeURIComponent(eq.id)}">${esc(eq.name)}</a>` : ch ? `<a href="#/chantier/${ch.id}">${esc(ch.name)}</a>` : '';
     const m = EV_META[e.type] || { ic: 'list', cls: '' };
     return `<div class="ev ${esc(e.type)}">
       <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap">
@@ -2030,9 +2030,9 @@ ROUTES.maintenance = async (v) => {
       <button class="btn sm ${tab === 'sig' ? 'primary' : ''}" data-tab="sig">Signalements</button>
     </div>${tab === 'sig' && !isTech() ? '<span class="muted small" style="margin-left:auto">Traitement réservé à l\'encadrement</span>' : ''}</div>
     ${tab === 'plan' ? `<div class="table-wrap"><table data-sort><thead><tr><th>Équipement</th><th>Opération</th><th>Nature</th><th>Site</th><th>Échéance</th><th>Intervenant</th><th>Statut</th><th data-nosort></th></tr></thead><tbody>
-      ${mts.slice().sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || ''))).map((m) => { const eq = DF().equipment.find((x) => x.id === m.equipId); return `<tr><td>${eq ? `<a href="#/equipement/${eq.id}">${esc(eq.name)}</a>` : esc(m.equipId || '–')}</td><td><b>${esc(m.title)}</b>${m.periodMonths ? `<br><span class="muted small">Tous les ${m.periodMonths} mois</span>` : ''}</td><td class="small">${esc(m.kind)}</td><td>${sitePill(m.siteId) || '–'}</td><td class="small" data-v="${m.dueDate ? daysUntil(m.dueDate) : ''}">${esc(m.dueDate ? fmtD(m.dueDate) : '–')}${m.dueDate && m.status !== 'Réalisée' && daysUntil(m.dueDate) < 0 ? ' <span class="pill red">Retard</span>' : ''}</td><td class="small">${esc(m.provider || '')}${m.assignee && techById(m.assignee) ? ' · ' + esc(techById(m.assignee).firstName + ' ' + techById(m.assignee).lastName) : ''}</td><td>${maintStatusPill(m.status)}</td><td>${!isTech() ? `<button class="btn sm" data-maint="${m.id}">Suivre</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="8" class="muted">Aucune maintenance planifiée.</td></tr>`}
+      ${mts.slice().sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || ''))).map((m) => { const eq = DF().equipment.find((x) => x.id === m.equipId); return `<tr><td>${eq ? `<a href="#/equipement/${encodeURIComponent(eq.id)}">${esc(eq.name)}</a>` : esc(m.equipId || '–')}</td><td><b>${esc(m.title)}</b>${m.periodMonths ? `<br><span class="muted small">Tous les ${m.periodMonths} mois</span>` : ''}</td><td class="small">${esc(m.kind)}</td><td>${sitePill(m.siteId) || '–'}</td><td class="small" data-v="${m.dueDate ? daysUntil(m.dueDate) : ''}">${esc(m.dueDate ? fmtD(m.dueDate) : '–')}${m.dueDate && m.status !== 'Réalisée' && daysUntil(m.dueDate) < 0 ? ' <span class="pill red">Retard</span>' : ''}</td><td class="small">${esc(m.provider || '')}${m.assignee && techById(m.assignee) ? ' · ' + esc(techById(m.assignee).firstName + ' ' + techById(m.assignee).lastName) : ''}</td><td>${maintStatusPill(m.status)}</td><td>${!isTech() ? `<button class="btn sm" data-maint="${m.id}">Suivre</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="8" class="muted">Aucune maintenance planifiée.</td></tr>`}
     </tbody></table></div>` : `<div class="table-wrap"><table data-sort><thead><tr><th>Date</th><th>Équipement</th><th>Type</th><th>Urgence</th><th>Description</th><th>Auteur</th><th>Statut</th><th data-nosort></th></tr></thead><tbody>
-      ${reps.slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).map((r) => { const eq = DF().equipment.find((x) => x.id === r.equipId); return `<tr><td class="small" data-v="${r.createdAt || ''}">${esc(fmtDT(r.createdAt))}</td><td>${eq ? `<a href="#/equipement/${eq.id}">${esc(eq.name)}</a>` : esc(r.equipId || '–')}</td><td>${esc(r.type)}</td><td>${urgencyPill(r.urgency)}</td><td class="small">${esc(r.description)}</td><td class="small">${esc(r.authorName || r.author || '–')}</td><td>${repStatusPill(r.status)}</td><td>${!isTech() ? `<button class="btn sm" data-rep="${r.id}">Traiter</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="8" class="muted">Aucun signalement.</td></tr>`}
+      ${reps.slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).map((r) => { const eq = DF().equipment.find((x) => x.id === r.equipId); return `<tr><td class="small" data-v="${r.createdAt || ''}">${esc(fmtDT(r.createdAt))}</td><td>${eq ? `<a href="#/equipement/${encodeURIComponent(eq.id)}">${esc(eq.name)}</a>` : esc(r.equipId || '–')}</td><td>${esc(r.type)}</td><td>${urgencyPill(r.urgency)}</td><td class="small">${esc(r.description)}</td><td class="small">${esc(r.authorName || r.author || '–')}</td><td>${repStatusPill(r.status)}</td><td>${!isTech() ? `<button class="btn sm" data-rep="${r.id}">Traiter</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="8" class="muted">Aucun signalement.</td></tr>`}
     </tbody></table></div>`}
   </div>`;
   $$('[data-tab]', v).forEach((b) => (b.onclick = () => { PL.maintTab = b.dataset.tab; render(); }));
@@ -2060,7 +2060,7 @@ function maintForm(m = null) {
     { name: 'checklist', label: 'Points de contrôle (un par ligne)', type: 'textarea', value: Array.isArray(m?.checklist) ? m.checklist.join('\n') : (m?.checklist || '') },
     { name: 'notes', label: 'Notes', type: 'textarea', value: m?.notes },
   ], submitLabel: m ? 'Mettre à jour' : 'Planifier', intro: m && m.periodMonths ? `<p class="muted small">Passer le statut à <b>Réalisée</b> crée automatiquement la prochaine échéance (tous les ${m.periodMonths} mois).</p>` : '', onSubmit: async (vals) => {
-    if (m) await api('PUT', 'maintenances/' + m.id, vals); else await api('POST', 'maintenances', vals);
+    if (m) await api('PUT', 'maintenances/' + encodeURIComponent(m.id), vals); else await api('POST', 'maintenances', vals);
     toast(m ? 'Maintenance mise à jour' : 'Maintenance planifiée'); await refresh();
   } });
 }
@@ -2082,7 +2082,7 @@ function reportTreat(r) {
   formModal({ title: 'Traiter le signalement', intro: `<p class="muted small">${esc(r.type)} · ${esc(r.description)}</p>`, fields: [
     { name: 'status', label: 'Statut', type: 'select', options: ['Ouvert', 'En cours', 'Clos', 'Refusé'], value: r.status },
     { name: 'resolution', label: 'Résolution / motif', type: 'textarea', value: r.resolution },
-  ], submitLabel: 'Enregistrer', onSubmit: async (vals) => { await api('PUT', 'reports/' + r.id, vals); toast('Signalement mis à jour'); await refresh(); } });
+  ], submitLabel: 'Enregistrer', onSubmit: async (vals) => { await api('PUT', 'reports/' + encodeURIComponent(r.id), vals); toast('Signalement mis à jour'); await refresh(); } });
 }
 
 // ---------------- Scanner ----------------
@@ -2580,7 +2580,7 @@ ROUTES.vehicules = async (v) => {
     <div class="toolbar"><input class="inp" id="vehq" placeholder="Rechercher une immatriculation, un modèle, un technicien…" value="${esc(PL.vehQ || '')}">
       <select class="inp" id="veh-status" aria-label="Filtrer par état"><option value="">Tous les états</option>${VEH_STATUS.map((x) => `<option value="${esc(x)}" ${fStatus === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
     <div class="table-wrap"><table data-sort><thead><tr><th>Immatriculation</th><th>Véhicule</th><th>Type</th><th>Site</th><th>Affecté à</th><th>Kilométrage</th><th>Contrôle technique</th><th>Assurance</th><th>État</th><th data-nosort></th></tr></thead><tbody>
-    ${list.map((vh) => `<tr class="click" data-v="${vh.id}"><td><b>${esc(vh.plate)}</b></td><td>${esc(vehName(vh))}${demoTag(vh)}</td><td class="small">${esc(vh.type || '–')}</td><td>${sitePill(vh.siteId) || '–'}</td><td class="small">${vh.assignedTo ? esc(techName(vh.assignedTo)) : '<span class="muted">Non affecté</span>'}</td><td>${(vh.km || 0).toLocaleString('fr-FR')} km</td><td class="small" data-v="${daysUntil(vh.ct) ?? ''}">${esc(vh.ct ? fmtD(vh.ct) : '–')}</td><td class="small" data-v="${daysUntil(vh.insurance) ?? ''}">${esc(vh.insurance ? fmtD(vh.insurance) : '–')}</td><td>${vehStatusPill(vh.status)}</td><td>${isAdmin() || isChef() ? `<button class="btn sm" data-edit-v="${vh.id}">Modifier</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="10" class="muted">Aucun véhicule${q || fStatus ? ' ne correspond à ce filtre' : ''}.</td></tr>`}
+    ${list.map((vh) => `<tr class="click" data-v="${esc(vh.id)}"><td><b>${esc(vh.plate)}</b></td><td>${esc(vehName(vh))}${demoTag(vh)}</td><td class="small">${esc(vh.type || '–')}</td><td>${sitePill(vh.siteId) || '–'}</td><td class="small">${vh.assignedTo ? esc(techName(vh.assignedTo)) : '<span class="muted">Non affecté</span>'}</td><td>${(vh.km || 0).toLocaleString('fr-FR')} km</td><td class="small" data-v="${daysUntil(vh.ct) ?? ''}">${esc(vh.ct ? fmtD(vh.ct) : '–')}</td><td class="small" data-v="${daysUntil(vh.insurance) ?? ''}">${esc(vh.insurance ? fmtD(vh.insurance) : '–')}</td><td>${vehStatusPill(vh.status)}</td><td>${isAdmin() || isChef() ? `<button class="btn sm" data-edit-v="${esc(vh.id)}">Modifier</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="10" class="muted">Aucun véhicule${q || fStatus ? ' ne correspond à ce filtre' : ''}.</td></tr>`}
     </tbody></table></div>
     <p class="muted small" style="margin:.7rem 0 0">${list.length} véhicule${list.length > 1 ? 's' : ''} affiché${list.length > 1 ? 's' : ''}. Cliquez sur un en-tête pour trier.</p>
   </div>`;
@@ -2608,7 +2608,7 @@ function vehicleForm(vh = null) {
     { name: 'notes', label: 'Notes', type: 'textarea', value: vh?.notes },
   ], submitLabel: vh ? 'Enregistrer' : 'Créer le véhicule', onSubmit: async (vals) => {
     if (!vh && !vals.assignedTo) vals.status = vals.status || 'Disponible';
-    const r = vh ? await api('PUT', 'vehicles/' + vh.id, vals) : await api('POST', 'vehicles', vals);
+    const r = vh ? await api('PUT', 'vehicles/' + encodeURIComponent(vh.id), vals) : await api('POST', 'vehicles', vals);
     toast(vh ? 'Véhicule mis à jour' : 'Véhicule ' + r.plate + ' créé'); await refresh();
   } });
 }
@@ -2658,8 +2658,8 @@ ROUTES.habilitations = async (v) => {
       <span class="muted small" style="margin-left:auto">Cliquez sur un nom pour ouvrir la fiche.</span>
     </div>
     ${techs.length && symbols.length ? `<div class="hm-wrap"><table class="hm"><thead><tr><th class="hm-name" data-nosort>Technicien</th>${symbols.map((sy) => `<th title="${esc(sy)}"><span>${esc(sy)}</span></th>`).join('')}</tr></thead><tbody>
-    ${techs.map((t) => `<tr><td class="hm-name"><a href="#/technicien/${t.id}"><b>${esc(t.lastName.toUpperCase())}</b> ${esc(t.firstName)}</a><br><span class="muted small">${esc(t.metier || t.position || '')}</span></td>
-      ${symbols.map((sy) => { const hb = habsOf(t).find((x) => (x.symbol || '–') === sy); if (!hb) return '<td class="hm-cell"><span class="hm-none" title="Non détenue">·</span></td>'; const st = habStatus(hb); const cls = st.level === 3 ? 'bad' : st.level >= 1 && st.n <= horizon ? 'warn' : 'ok'; return `<td class="hm-cell"><a class="hm-dot ${cls}" href="#/technicien/${t.id}" title="${esc(sy)} · ${esc(st.label)} · ${esc(fmtD(hb.expires))}">${st.level === 3 ? '×' : st.level >= 1 && st.n <= horizon ? '!' : '✓'}</a></td>`; }).join('')}
+    ${techs.map((t) => `<tr><td class="hm-name"><a href="#/technicien/${encodeURIComponent(t.id)}"><b>${esc(t.lastName.toUpperCase())}</b> ${esc(t.firstName)}</a><br><span class="muted small">${esc(t.metier || t.position || '')}</span></td>
+      ${symbols.map((sy) => { const hb = habsOf(t).find((x) => (x.symbol || '–') === sy); if (!hb) return '<td class="hm-cell"><span class="hm-none" title="Non détenue">·</span></td>'; const st = habStatus(hb); const cls = st.level === 3 ? 'bad' : st.level >= 1 && st.n <= horizon ? 'warn' : 'ok'; return `<td class="hm-cell"><a class="hm-dot ${cls}" href="#/technicien/${encodeURIComponent(t.id)}" title="${esc(sy)} · ${esc(st.label)} · ${esc(fmtD(hb.expires))}">${st.level === 3 ? '×' : st.level >= 1 && st.n <= horizon ? '!' : '✓'}</a></td>`; }).join('')}
     </tr>`).join('')}</tbody></table></div>
     <div class="legend hm-legend"><span><i class="dot ok"></i>Valide</span><span><i class="dot warn"></i>Échéance proche</span><span><i class="dot bad"></i>Expirée</span><span><i class="dot none"></i>Non détenue</span></div>` : '<div class="empty">Aucune habilitation à afficher avec ces filtres.</div>'}
   </div>
@@ -2895,7 +2895,7 @@ function siteForm(st = null) {
     { name: 'manager', label: 'Responsable', value: st?.manager },
     { name: 'notes', label: 'Notes', type: 'textarea', value: st?.notes },
   ], submitLabel: st ? 'Enregistrer' : 'Créer le site', onSubmit: async (vals) => {
-    if (st) await api('PUT', 'sites/' + st.id, vals); else await api('POST', 'sites', vals);
+    if (st) await api('PUT', 'sites/' + encodeURIComponent(st.id), vals); else await api('POST', 'sites', vals);
     toast(st ? 'Site mis à jour' : 'Site créé'); await refresh();
   } });
 }
@@ -2906,9 +2906,9 @@ ROUTES.alertes = async (v) => {
   const habs = habAlerts(); const late = D().chantiers.filter(isLate); const blocked = D().tasks.filter((t) => t.status === 'Bloquée'); const conf = allConflicts();
   const sec = (t, items) => `<div class="card"><h2>${esc(t)} <span class="pill ${items.length ? 'red' : 'green'}">${items.length}</span></h2>${items.join('') || '<p class="muted">Rien à signaler.</p>'}</div>`;
   v.innerHTML = `<div class="head"><h1>Alertes</h1></div><div class="grid g2">
-  ${sec('Habilitations à renouveler', habs.map(({ t, hb, st }) => `<div class="list"><div class="item"><span>Habilitation <b>${esc(hb.symbol || hb.kind)}</b> de <a href="#/technicien/${t.id}">${esc(t.firstName + ' ' + t.lastName)}</a> – ${st.level === 3 ? 'expirée depuis le' : 'expire le'} ${fmtD(hb.expires)}</span><span class="pill ${st.cls}">${esc(st.label)}</span></div></div>`))}
+  ${sec('Habilitations à renouveler', habs.map(({ t, hb, st }) => `<div class="list"><div class="item"><span>Habilitation <b>${esc(hb.symbol || hb.kind)}</b> de <a href="#/technicien/${encodeURIComponent(t.id)}">${esc(t.firstName + ' ' + t.lastName)}</a> – ${st.level === 3 ? 'expirée depuis le' : 'expire le'} ${fmtD(hb.expires)}</span><span class="pill ${st.cls}">${esc(st.label)}</span></div></div>`))}
   ${sec('Chantiers en retard', late.map((c) => `<div class="list"><div class="item"><a href="#/chantier/${encodeURIComponent(c.id)}">${esc(c.name)}</a><span class="small">fin prévue ${fmtD(c.endPlanned)}</span></div></div>`))}
-  ${sec('Tâches bloquées', blocked.map((t) => `<div class="list"><div class="item"><a href="#/chantier/${t.chantierId}">${esc(t.title)}</a><span class="small">${esc(t.blockReason)}</span></div></div>`))}
+  ${sec('Tâches bloquées', blocked.map((t) => `<div class="list"><div class="item"><a href="#/chantier/${encodeURIComponent(t.chantierId)}">${esc(t.title)}</a><span class="small">${esc(t.blockReason)}</span></div></div>`))}
   ${sec('Conflits de planning', conf.map(({ a, c }) => `<div class="list"><div class="item"><span>${esc(techName(a.techId))} – ${fmtD(a.date)}</span><span class="small">${esc(c.join(', '))}</span></div></div>`))}
   ${regAlerts.length ? sec('Sécurité, parc, frais, stocks et autres modules', regAlerts.map((a) => `<div class="list"><div class="item"><span><span class="pill ${a.level}">${esc(a.module)}</span> ${esc(a.msg)}</span><a class="small" href="${esc(a.href)}">Ouvrir</a></div></div>`)) : ''}
   ${sec('Saisies non synchronisées (cet appareil)', S.queue.map((q) => `<div class="list"><div class="item"><span>${esc(q.label)}</span><span class="small">${fmtDT(q.at)}</span></div></div>`))}
