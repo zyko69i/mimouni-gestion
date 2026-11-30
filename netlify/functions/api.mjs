@@ -961,7 +961,7 @@ async function route(req) {
       const all = await db.list('documents');
       if (user.role === 'admin') return ok(all);
       const sc2 = await scope(user); const ids = new Set(sc2.chantiers.map((c) => c.siteId));
-      return ok(all.filter((x) => !x.siteId || ids.has(x.siteId)));
+      return ok(all.filter((x) => canSeeScopedRecord(x, user, sc2)));
     }
     if (m === 'POST' && !r1) {
       if (!['admin', 'chef'].includes(user.role)) return deny('Seul l\'encadrement ajoute un document.');
@@ -1040,7 +1040,7 @@ async function route(req) {
       const all = await db.list('docflows');
       if (user.role === 'admin') return ok(all);
       const sc2 = await scope(user); const ids = new Set(sc2.chantiers.map((c) => c.siteId));
-      return ok(all.filter((x) => !x.siteId || ids.has(x.siteId)));
+      return ok(all.filter((x) => canSeeScopedRecord(x, user, sc2)));
     }
     if (m === 'POST' && !r1) {
       if (!['admin', 'chef'].includes(user.role)) return deny('Seul l\'encadrement enregistre un courrier.');
@@ -1096,7 +1096,7 @@ async function route(req) {
       const all = await db.list('maintenances');
       if (user.role === 'admin') return ok(all);
       const sc2 = await scope(user); const ids = new Set(sc2.chantiers.map((c) => c.siteId));
-      return ok(all.filter((x) => !x.siteId || ids.has(x.siteId)));
+      return ok(all.filter((x) => canSeeScopedRecord(x, user, sc2)));
     }
     if (m === 'POST' && !r1) {
       if (!['admin', 'chef'].includes(user.role)) return deny('Seul l\'encadrement planifie une maintenance.');
@@ -1157,11 +1157,13 @@ async function route(req) {
       const all = await db.list('reports');
       if (user.role === 'admin') return ok(all);
       const sc2 = await scope(user); const ids = new Set(sc2.chantiers.map((c) => c.siteId));
-      return ok(all.filter((x) => !x.siteId || ids.has(x.siteId)));
+      return ok(all.filter((x) => canSeeScopedRecord(x, user, sc2)));
     }
     if (m === 'POST' && !r1) {
       const eq = body.equipId ? await db.get('equipment', body.equipId) : null;
       if (body.equipId && !eq) return bad('Équipement inconnu.');
+      if (eq && user.role !== 'admin' && !canSeeEquipmentRecord(eq, user, await scope(user))) return deny('Cet équipement ne fait pas partie de votre périmètre.');
+      if (!eq && body.siteId && user.role !== 'admin' && !visibleSitesFor(user, await scope(user)).has(str(body.siteId, 20))) return deny('Ce site ne fait pas partie de votre périmètre.');
       const rep = {
         id: 'SIG-' + rid(6), equipId: eq ? eq.id : '', siteId: eq ? eq.siteId || '' : str(body.siteId, 20),
         type: REPORT_TYPES.includes(body.type) ? body.type : 'Panne',
@@ -1217,6 +1219,15 @@ async function route(req) {
 
   // ----- Photos -----
   if (r0 === 'photos' && r1 && m === 'GET') {
+    if (user.role === 'invite') {
+      const sc = await scope(user);
+      const visible = new Set();
+      const eqs = (await db.list('equipment')).filter((e) => canSeeEquipmentRecord(e, user, sc));
+      for (const e of eqs) for (const h of await db.listHistory(e.id)) for (const id of h.photos || []) visible.add(id);
+      for (const id of sc.chantierIds) for (const h of await db.listHistory('CH-' + id)) for (const photoId of h.photos || []) visible.add(photoId);
+      for (const rep of (await db.list('reports')).filter((x) => canSeeScopedRecord(x, user, sc))) for (const photoId of rep.photos || []) visible.add(photoId);
+      if (!visible.has(r1)) return deny('Cette photo ne fait pas partie du site autorisé.');
+    }
     const p = await db.getPhoto(r1);
     if (!p) return notFound();
     return ok({ id: r1, dataUrl: p });
