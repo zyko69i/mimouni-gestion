@@ -3115,16 +3115,32 @@ ROUTES.envois = async (v) => {
       <div class="row"><button class="btn primary sm" data-rj-fix="${esc(x.qid)}">Corriger</button><button class="btn sm" data-rj-send="${esc(x.qid)}">Renvoyer tel quel</button><button class="btn sm" data-rj-drop="${esc(x.qid)}">Abandonner</button></div></div>`).join('') || '<div class="card"><p class="muted">Aucun envoi refusé.</p></div>'}`;
   const find = (qid) => (S.rejected || []).find((x) => x.qid === qid);
   const resend = async (x, body) => {
+    if (!x || !x.method || !x.path) throw new Error('Cette saisie n’existe plus ou est incomplète. Actualisez la page.');
     try { await api(x.method, x.path, body); await rejectedRemove(x.qid); toast('Envoyé ✔'); await refresh(); }
     catch (e) { x.error = e.message; x.body = body; x.rejectedAt = new Date().toISOString(); await rejectedSave(); throw e; }
   };
-  $$('[data-rj-send]', v).forEach((b) => (b.onclick = async () => { const x = find(b.dataset.rjSend); try { await resend(x, x.body); } catch (e) { alertBox(e.message, 'Toujours refusé'); render(); } }));
-  $$('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => { if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) { await rejectedRemove(b.dataset.rjDrop); render(); } }));
-  $$('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+  $('[data-rj-send]', v).forEach((b) => (b.onclick = async () => {
+    const x = find(b.dataset.rjSend); if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    b.disabled = true;
+    try { await resend(x, x.body); }
+    catch (e) { await alertBox(e.message, 'Toujours refusé'); render(); }
+    finally { if (b.isConnected) b.disabled = false; }
+  }));
+  $('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
+    if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) {
+      b.disabled = true;
+      try { await rejectedRemove(b.dataset.rjDrop); render(); }
+      catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
+    }
+  }));
+  $('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
     const x = find(b.dataset.rjFix);
+    if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
+    if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
     if (x.kind === 'pointage') return sheetForm(x.body, { clientId: x.body.clientId, onDone: async () => { await rejectedRemove(x.qid); render(); } });
     const skip = ['clientId', 'offline', 'photos', 'baseUpdatedAt', 'clientAt', 'lines', 'correctsId'];
-    const keys = Object.keys(x.body || {}).filter((k) => !skip.includes(k) && ['string', 'number'].includes(typeof x.body[k]));
+    const keys = Object.keys(x.body).filter((k) => !skip.includes(k) && ['string', 'number'].includes(typeof x.body[k]));
     formModal({ title: 'Corriger : ' + x.label, intro: `<p class="err small">Motif du refus : ${esc(x.error)}</p>`, submitLabel: 'Renvoyer', fields: keys.map((k) => ({ name: k, label: k, value: x.body[k], type: typeof x.body[k] === 'number' ? 'number' : 'text' })),
       onSubmit: async (vals) => { const body = { ...x.body }; keys.forEach((k) => { body[k] = typeof x.body[k] === 'number' ? Number(vals[k]) : vals[k]; }); await resend(x, body); render(); } });
   }));
