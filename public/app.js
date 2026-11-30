@@ -108,8 +108,9 @@ async function loadData() {
   try {
     const d = await api('GET', 'bootstrap');
     S.data = d; S.me = d.me; S.lastSync = new Date().toISOString();
+    if (PL.site !== 'all' && !(d.sites || []).some((site) => site.id === PL.site)) PL.site = 'all';
     await idb.set('bootstrap', d);
-    if (d.me && d.me.role !== 'technicien') {
+    if (d.me && !['technicien', 'invite'].includes(d.me.role)) {
       try { S.timelog = await api('GET', 'stats/hours'); } catch { S.timelog = S.timelog || null; }
     }
   } catch (e) {
@@ -2944,8 +2945,8 @@ ROUTES.reglages = async (v) => {
     ${COMPANY_FIELDS.map(([k, l]) => `<tr><th>${esc(l)}</th><td>${co[k] ? esc(co[k]) : '<span class="muted">[À COMPLÉTER]</span>'}</td></tr>`).join('')}</table></div>
     <button class="btn" id="edit-co" style="margin-top:.6rem">Compléter / modifier</button><p class="muted small">Ces informations apparaissent en pied de page des rapports PDF.</p></div>
   <div class="card"><div class="head"><h2>Utilisateurs et rôles</h2><button class="btn primary sm" id="new-u">+ Compte</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Identifiant</th><th>Nom</th><th>Rôle</th><th>Fiche</th><th></th></tr></thead><tbody>
-    ${users.map((u) => `<tr><td><b>${esc(u.login)}</b></td><td>${esc(u.name)}</td><td>${esc(ROLE_LABEL[u.role])}${u.active ? '' : ' <span class="pill">Désactivé</span>'}</td><td class="small">${esc(u.technicianId ? techName(u.technicianId) : '–')}</td><td>${u.login !== 'admin' ? `<button class="btn sm" data-u="${esc(u.login)}">Gérer</button>` : ''}</td></tr>`).join('')}
+    <div class="table-wrap"><table><thead><tr><th>Identifiant</th><th>Nom</th><th>Rôle</th><th>Fiche</th><th>Site autorisé</th><th></th></tr></thead><tbody>
+    ${users.map((u) => `<tr><td><b>${esc(u.login)}</b></td><td>${esc(u.name)}</td><td>${esc(ROLE_LABEL[u.role])}${u.active ? '' : ' <span class="pill">Désactivé</span>'}</td><td class="small">${esc(u.technicianId ? techName(u.technicianId) : '–')}</td><td class="small">${esc(u.siteId ? siteName(u.siteId) : '–')}</td><td>${u.login !== 'admin' ? `<button class="btn sm" data-u="${esc(u.login)}">Gérer</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div></div>
   <div class="card"><h2>Sauvegardes</h2><p class="small">Sauvegarde automatique chaque jour (30 conservées) + sauvegarde manuelle à tout moment. Une restauration fait d'abord une sauvegarde de sécurité et n'efface rien.</p>
     <button class="btn dark" id="bk-now">Sauvegarder maintenant</button> <a class="btn" href="#/rapports">Export complet (ZIP)</a>
