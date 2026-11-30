@@ -3198,7 +3198,7 @@ ROUTES.rgpd = async (v) => {
       <div class="table-wrap"><table data-sort><thead><tr><th>Reçue</th><th>Type</th><th>Personne</th><th>Échéance</th><th>Statut</th><th>Décision</th><th data-nosort></th></tr></thead><tbody>
       ${requests.map((r) => `<tr>
         <td class="small">${rgpdDate(r.receivedAt)}</td><td><b>${esc(r.type)}</b></td><td class="small">${esc(r.person)}${r.personRef ? `<br><span class="muted small">${esc(r.personRef)}</span>` : ''}</td>
-        <td class="small">${rgpdDate(r.dueAt)}${lateReq(r) ? ' <span class="pill red">en retard</span>' : (!['Traitée', 'Refusée', 'Clôturée'].includes(r.status) ? ' <span class="pill orange">J-' + daysUntil(r.dueAt) + '</span>' : '')}</td>
+        <td class="small">${rgpdDate(r.dueAt)}${lateReq(r) ? ' <span class="pill red">en retard</span>' : (!['Traitée', 'Refusée', 'Clôturée'].includes(r.status) ? (r.dueAt ? ' <span class="pill orange">J-' + daysUntil(r.dueAt) + '</span>' : ' <span class="pill orange">Échéance à définir</span>') : '')}</td>
         <td>${`<span class="pill ${['Traitée', 'Clôturée'].includes(r.status) ? 'green' : r.status === 'Refusée' ? 'red' : 'orange'}">${esc(r.status)}</span>`}</td>
         <td class="small">${esc(r.decision || '–')}</td>
         <td><button class="btn sm" data-rgpd-req="${esc(r.id)}">Traiter</button></td>
@@ -3269,9 +3269,11 @@ ROUTES.rgpd = async (v) => {
 
   const nb = $('#rgpd-new', v); if (nb) nb.onclick = () => tOpen(null);
   $$('[data-rgpd-edit]', v).forEach((b) => (b.onclick = () => { const t = treatments.find((x) => x.id === b.dataset.rgpdEdit); if (t) tOpen(t); }));
-  $$('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
+  $('[data-rgpd-review]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Enregistrer la revue annuelle de ce traitement ? La prochaine revue sera fixée à un an.', 'Enregistrer la revue'))) return;
-    await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render();
+    b.disabled = true;
+    try { await api('POST', 'rgpd/treatments/' + b.dataset.rgpdReview, { review: true }); toast('Revue enregistrée'); render(); }
+    catch (err) { toast(err.message || 'Revue impossible'); b.disabled = false; }
   }));
   const nq = $('#rgpd-req-new', v); if (nq) nq.onclick = () => rOpen(null);
   $$('[data-rgpd-req]', v).forEach((b) => (b.onclick = () => { const r = requests.find((x) => x.id === b.dataset.rgpdReq); if (r) rOpen(r); }));
@@ -3308,12 +3310,15 @@ ROUTES.rgpd = async (v) => {
     });
   };
   $('#rgpd-export', v).onclick = async () => {
+    const btn = $('#rgpd-export', v); btn.disabled = true;
+    try {
     const data = await api('GET', 'rgpd/export');
     download('registre-rgpd-' + todayISO() + '.json', new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     const rows = [['Traitement', 'Finalité', 'Base légale', 'Personnes', 'Données', 'Destinataires', 'Sous-traitants', 'Conservation', 'Sécurité', 'Transferts', 'Risque', 'AIPD', 'Responsable', 'Revue', 'Statut']];
     treatments.forEach((t) => rows.push([t.name, t.purpose, t.base, t.subjects, t.categories, t.recipients, t.processors, t.retention, t.security, t.transfers, t.risk, t.aipd ? 'Oui' : 'Non', t.owner, t.reviewAt, t.status]));
     download('registre-traitements-' + todayISO() + '.csv', new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
     toast('Registre exporté (JSON et CSV)');
+    } catch (err) { toast(err.message || 'Export impossible'); } finally { btn.disabled = false; }
   };
   sortableTables(v);
 };
