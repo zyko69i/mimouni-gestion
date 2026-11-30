@@ -1667,7 +1667,7 @@ function equipForm(e = null) {
     { name: 'type', label: 'Type (choisir ou saisir)', type: 'datalist', options: TYPES, value: e?.type },
     { name: 'category', label: 'Catégorie d\'inventaire (choisir ou saisir)', type: 'datalist', options: ['Armoire', 'TGBT', 'Tableau', 'Variateur', 'Moteur', 'Disjoncteur', 'Transformateur', 'Automate', 'Éclairage', 'Luminaire', 'Câble', 'Chemin de câbles', 'Coffret', 'Capteur', 'Prise', 'Autre'], value: e?.category || e?.type },
     { name: 'siteId', label: 'Site', type: 'select', options: [['', '–'], ...sitesList().map((st) => [st.id, st.name])], value: e?.siteId || (PL.site !== 'all' ? PL.site : '') },
-    { name: 'chantierId', label: 'Chantier / affaire', type: 'select', options: [['', '–'], ...D().chantiers.map((c) => [c.id, c.name])], value: e?.chantierId },
+    { name: 'chantierId', label: 'Chantier / affaire', type: 'select', options: [['', '–'], ...DF().chantiers.map((c) => [c.id, c.name])], value: e?.chantierId },
     { name: 'zone', label: 'Zone (salle des machines, bâtiment électrique…)', value: e?.zone },
     { name: 'location', label: 'Emplacement précis', value: e?.location },
     { name: 'status', label: 'État', type: 'select', options: ['En service', 'À contrôler', 'Hors service', 'Déposé'], value: e?.status || 'En service' },
@@ -1747,7 +1747,7 @@ ROUTES.equipement = async (v, id) => {
       <tr><th>Protection</th><td>${esc([e.ip, e.elecClass].filter(Boolean).join(' · ') || '–')}</td></tr>
       <tr><th>Conditions</th><td>${esc(e.conditions || '–')}</td></tr>
       <tr><th>Site</th><td>${sitePill(e.siteId || siteOfChantier(e.chantierId)) || '–'}</td></tr>
-      <tr><th>Chantier</th><td>${chantierById(e.chantierId) ? `<a href="#/chantier/${e.chantierId}">${esc(chantierById(e.chantierId).name)}</a>` : '–'}</td></tr>
+      <tr><th>Chantier</th><td>${chantierById(e.chantierId) ? `<a href="#/chantier/${encodeURIComponent(e.chantierId)}">${esc(chantierById(e.chantierId).name)}</a>` : '–'}</td></tr>
       <tr><th>Bâtiment / local</th><td>${esc([e.building, e.local].filter(Boolean).join(' · ') || '–')}</td></tr>
       <tr><th>Emplacement</th><td>${esc([e.zone, e.location].filter(Boolean).join(' · ') || '–')}</td></tr>
       <tr><th>Responsable</th><td>${e.manager && techById(e.manager) ? esc(techById(e.manager).firstName + ' ' + techById(e.manager).lastName) : '–'}</td></tr>
