@@ -2683,10 +2683,10 @@ function regView(key) {
     const w = R.canWrite();
     v.innerHTML = `<div class="head"><div><h1>${esc(R.title)}</h1><p class="muted small" style="margin:.3rem 0 0">${esc(R.sub)}</p></div><div class="row">${w ? `<button class="btn primary" id="reg-new">${ICON.plus} ${esc(R.neu)}</button>` : ''}<button class="btn" id="reg-csv">${ICON.doc} Export CSV</button></div></div>
     <div class="grid g4 section">${R.kpis(rows).map(([val, lab, cls]) => kpi(val, lab, cls || '')).join('')}</div>
-    <div class="card section"><div class="table-wrap"><table data-sort><thead><tr>${R.cols.map(([l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr class="${w ? 'click' : ''}" data-id="${esc(r.id)}">${R.cols.map(([, f]) => `<td>${f(r)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${R.cols.length}"><div class="empty">Aucune ligne pour l'instant.</div></td></tr>`}</tbody></table></div></div>`;
+    <div class="card section"><div class="table-wrap"><table data-sort><thead><tr>${R.cols.map(([l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr class="${w ? 'click' : ''}" data-id="${esc(r.id)}"${w ? ' role="button" tabindex="0" aria-label="Modifier cette ligne"' : ''}>${R.cols.map(([, f]) => `<td>${f(r)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${R.cols.length}"><div class="empty">Aucune ligne pour l'instant.</div></td></tr>`}</tbody></table></div></div>`;
     const open = (r) => formModal({ title: r ? 'Modifier' : R.neu, fields: R.fields(r), onSubmit: async (vals) => { await api(r ? 'PUT' : 'POST', 'reg/' + R.api + (r ? '/' + r.id : ''), vals); toast('Enregistré'); render(); } });
     const bn = $('#reg-new', v); if (bn) bn.onclick = () => open(null);
-    if (w) $$('tr[data-id]', v).forEach((tr) => (tr.onclick = () => open(rows.find((r) => r.id === tr.dataset.id))));
+    if (w) $('tr[data-id]', v).forEach((tr) => { const edit = () => { const row = rows.find((r) => r.id === tr.dataset.id); if (row) open(row); else toast('Cette ligne n’existe plus. Actualisez la page.'); }; tr.onclick = edit; tr.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); edit(); } }; });
     const bc = $('#reg-csv', v); if (bc) bc.onclick = () => download(`${key}-${todayISO()}.csv`, new Blob([csv([R.cols.map(([l]) => l), ...rows.map((r) => R.cols.map(([, f]) => String(f(r)).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'")))])], { type: 'text/csv;charset=utf-8' }));
     sortableTables(v);
   };
