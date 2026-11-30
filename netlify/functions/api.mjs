@@ -98,7 +98,7 @@ async function scope(user) {
 }
 
 function visibleSitesFor(user, sc) {
-  const ids = new Set(sc.chantiers.map((c) => c.siteId).filter(Boolean));
+  const ids = new Set(sc.chantiers.filter((c) => sc.chantierIds.has(c.id)).map((c) => c.siteId).filter(Boolean));
   if (user.role === 'invite' && user.siteId) ids.add(user.siteId);
   if (user.role === 'technicien' && user.technicianId) {
     const ownTech = sc.technicians.find((t) => t.id === user.technicianId);
@@ -183,7 +183,7 @@ async function login(req) {
 async function bootstrap(user) {
   const sc = await scope(user);
   const [tasks, absences, equipment, company, sites, vehicles, documents, docflows, maintenances, reports, movements] = await Promise.all([db.list('tasks'), db.list('absences'), db.list('equipment'), db.get('settings', 'company'), db.list('sites'), db.list('vehicles'), db.list('documents'), db.list('docflows'), db.list('maintenances'), db.list('reports'), db.list('movements')]);
-  const visibleSites = new Set(sc.chantiers.map((c) => c.siteId).filter(Boolean));
+  const visibleSites = new Set(sc.chantiers.filter((c) => sc.chantierIds.has(c.id)).map((c) => c.siteId).filter(Boolean));
   if (user.role === 'invite' && user.siteId) visibleSites.add(user.siteId);
   if (user.role === 'technicien' && user.technicianId) {
     const ownTech = sc.technicians.find((t) => t.id === user.technicianId);
