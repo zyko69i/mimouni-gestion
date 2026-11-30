@@ -1129,10 +1129,10 @@ async function viewMyActivity(v) {
   </div>
   <div class="grid g2 section">
     <div class="card"><h2>${ICON.list} Mes tâches en cours</h2>
-      ${myTasks.length ? `<div class="list" style="margin-top:.4rem">${myTasks.map((x) => `<a class="item" href="#/chantier/${x.chantierId}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0"><b>${esc(x.title)}</b><br><span class="muted small">${esc(chantierById(x.chantierId)?.name || '')}</span></span>${statusPill(x.status)}</a>`).join('')}</div>` : `<div class="empty">${ICON.check}Aucune tâche en cours.</div>`}
+      ${myTasks.length ? `<div class="list" style="margin-top:.4rem">${myTasks.map((x) => `<a class="item" href="#/chantier/${encodeURIComponent(x.chantierId)}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0"><b>${esc(x.title)}</b><br><span class="muted small">${esc(chantierById(x.chantierId)?.name || '')}</span></span>${statusPill(x.status)}</a>`).join('')}</div>` : `<div class="empty">${ICON.check}Aucune tâche en cours.</div>`}
     </div>
     <div class="card"><h2>${ICON.cal} Mon planning</h2>
-      ${week.length ? `<div class="list" style="margin-top:.4rem">${week.map((a) => `<a class="item" href="#/chantier/${a.chantierId}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0"><b>${fmtD(a.date)}</b><br><span class="muted small">${esc(chantierById(a.chantierId)?.name || '–')}</span></span><span class="pill">${esc(a.slot || 'Journée')}</span></a>`).join('')}</div>` : `<div class="empty">${ICON.cal}Rien de prévu cette semaine.</div>`}
+      ${week.length ? `<div class="list" style="margin-top:.4rem">${week.map((a) => `<a class="item" href="#/chantier/${encodeURIComponent(a.chantierId)}" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0"><b>${fmtD(a.date)}</b><br><span class="muted small">${esc(chantierById(a.chantierId)?.name || '–')}</span></span><span class="pill">${esc(a.slot || 'Journée')}</span></a>`).join('')}</div>` : `<div class="empty">${ICON.cal}Rien de prévu cette semaine.</div>`}
     </div>
     <div class="card"><h2>${ICON.shield} Mes habilitations</h2><div style="margin-top:.4rem">${t ? habTable(t) : '<p class="muted">–</p>'}</div></div>
     <div class="card"><h2>${ICON.activity} Activité récente</h2>${recentFeed()}</div>
@@ -1468,15 +1468,15 @@ function techForm(t = null) {
     const body = { ...vals, skills: vals.skills.split(',').map((s) => s.trim()).filter(Boolean), active: vals.active === '1' };
     if (vals.photo && vals.photo.length) body.photo = vals.photo[0];
     const r = t ? await api('PUT', 'technicians/' + encodeURIComponent(t.id), body) : await api('POST', 'technicians', body);
-    toast('Fiche enregistrée'); await loadData(); location.hash = '#/technicien/' + r.id; render();
+    toast('Fiche enregistrée'); await loadData(); location.hash = '#/technicien/' + encodeURIComponent(r.id); render();
   } });
 }
 ROUTES.technicien = async (v, id) => {
   const t = techById(id);
   if (!t) { v.innerHTML = '<div class="card"><p class="err">Fiche introuvable ou non autorisée.</p></div>'; return; }
-  const as = D().assignments.filter((a) => a.techId === t.id && a.date >= todayISO()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 15);
-  const abs = D().absences.filter((a) => a.techId === t.id).sort((a, b) => b.start.localeCompare(a.start));
-  const tasks = D().tasks.filter((x) => x.assignee === t.id);
+  const as = DF().assignments.filter((a) => a.techId === t.id && a.date >= todayISO()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 15);
+  const abs = DF().absences.filter((a) => a.techId === t.id).sort((a, b) => b.start.localeCompare(a.start));
+  const tasks = DF().tasks.filter((x) => x.assignee === t.id);
   v.innerHTML = `<div class="head"><div>${!isTech() ? '<a href="#/techniciens" class="small">← Techniciens</a>' : ''}<h1>${esc(t.firstName + ' ' + t.lastName)}${demoTag(t)}</h1></div>${isAdmin() ? '<div class="row"><button class="btn sm" id="edit-t">Modifier</button><button class="btn sm" id="exp-json">Exporter la fiche</button><button class="btn sm" id="exp-pdf">Imprimer / PDF</button><button class="btn sm primary" id="add-hab">+ Habilitation</button><button class="btn sm" style="background:#DC2626;color:#fff" id="del-t">Supprimer</button></div>' : ''}</div>
   <div class="grid g2">
     <div class="card" style="text-align:center">
@@ -1486,9 +1486,9 @@ ROUTES.technicien = async (v, id) => {
     </div>
     <div class="card"><h2>Coordonnées</h2><table><tr><th>Poste</th><td>${esc(t.position || '–')}</td></tr><tr><th>Téléphone</th><td>${esc(t.phone || '–')}</td></tr><tr><th>Email</th><td>${esc(t.email || '–')}</td></tr>${t.address !== undefined ? `<tr><th>Adresse</th><td>${esc(t.address || '–')}</td></tr>` : ''}<tr><th>Entrée</th><td>${fmtD(t.entryDate)}${t.entryDate ? ` <span class="pill">${seniority(t.entryDate)}</span>` : ''}</td></tr><tr><th>Compétences</th><td>${(t.skills || []).map((s) => `<span class="pill">${esc(s)}</span>`).join(' ') || '–'}</td></tr></table></div>
     <div class="card"><h2>Habilitations ${isAdmin() ? `<button class="btn sm" id="add-hab-icon" style="float:right;padding:4px 10px" title="Ajouter une habilitation">${ICON.list || '+'} Ajouter</button>` : ''}</h2>${habTable(t, true)}<p class="muted small">Alertes : orange à 60 jours, rouge à 30 jours, puis « Expirée ». Un renouvellement ajoute une ligne, l'ancienne reste en historique.</p></div>
-    <div class="card"><h2>Prochaines affectations ${!isTech() ? `<button class="btn sm" id="add-as-icon" style="float:right;padding:4px 10px" title="Affecter">${ICON.cal || '+'} Affecter</button>` : ''}</h2>${as.map((a) => `<a class="list" href="#/chantier/${a.chantierId}" style="text-decoration:none;color:inherit"><div class="item"><span>${fmtD(a.date)} · ${esc(a.slot)}</span><span>${esc(chantierById(a.chantierId)?.name || 'Autre chantier')}</span></div></a>`).join('') || '<p class="muted">Aucune.</p>'}</div>
-    <div class="card"><h2>Présences et absences ${isAdmin() || isChef() ? `<button class="btn sm" id="add-abs-icon" style="float:right;padding:4px 10px" title="Signaler une absence">${ICON.abs || '+'} Signaler</button>` : ''}</h2>${abs.map((a) => `<div class="list click" data-abs="${a.id}" style="cursor:pointer"><div class="item"><span>${esc(absLabel(a))} · ${fmtD(a.start)}${a.end && a.end !== a.start ? ' → ' + fmtD(a.end) : ''}</span><span class="pill">${esc(a.status)}</span></div></div>`).join('') || '<p class="muted">Aucune absence.</p>'}</div>
-    <div class="card"><h2>Historique des tâches</h2>${tasks.map((x) => `<div class="list"><div class="item"><a href="#/chantier/${x.chantierId}">${esc(x.title)}</a><span>${statusPill(x.status)} ${h(realH(x))}</span></div></div>`).join('') || '<p class="muted">Aucune.</p>'}</div>
+    <div class="card"><h2>Prochaines affectations ${!isTech() ? `<button class="btn sm" id="add-as-icon" style="float:right;padding:4px 10px" title="Affecter">${ICON.cal || '+'} Affecter</button>` : ''}</h2>${as.map((a) => `<a class="list" href="#/chantier/${encodeURIComponent(a.chantierId)}" style="text-decoration:none;color:inherit"><div class="item"><span>${fmtD(a.date)} · ${esc(a.slot)}</span><span>${esc(chantierById(a.chantierId)?.name || 'Autre chantier')}</span></div></a>`).join('') || '<p class="muted">Aucune.</p>'}</div>
+    <div class="card"><h2>Présences et absences ${isAdmin() || isChef() ? `<button class="btn sm" id="add-abs-icon" style="float:right;padding:4px 10px" title="Signaler une absence">${ICON.abs || '+'} Signaler</button>` : ''}</h2>${abs.map((a) => `<div class="list click" data-abs="${esc(a.id)}" role="link" tabindex="0" aria-label="Voir les absences de ce technicien" style="cursor:pointer"><div class="item"><span>${esc(absLabel(a))} · ${fmtD(a.start)}${a.end && a.end !== a.start ? ' → ' + fmtD(a.end) : ''}</span><span class="pill">${esc(a.status)}</span></div></div>`).join('') || '<p class="muted">Aucune absence.</p>'}</div>
+    <div class="card"><h2>Historique des tâches</h2>${tasks.map((x) => `<div class="list"><div class="item"><a href="#/chantier/${encodeURIComponent(x.chantierId)}">${esc(x.title)}</a><span>${statusPill(x.status)} ${h(realH(x))}</span></div></div>`).join('') || '<p class="muted">Aucune.</p>'}</div>
   </div>`;
   const e1 = $('#edit-t', v); if (e1) e1.onclick = () => techForm(t);
   const xj = $('#exp-json', v); if (xj) xj.onclick = () => exportFiche(t, 'json').catch((e) => toast(e.message));
@@ -1513,7 +1513,7 @@ ROUTES.technicien = async (v, id) => {
       catch (err) { toast(err.message); }
     }
   }));
-  $$('[data-abs]', v).forEach((el) => (el.onclick = () => { location.hash = '#/absences'; }));
+  $('[data-abs]', v).forEach((el) => { const open = () => { location.hash = '#/absences'; }; el.onclick = open; el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }; });
   const e2 = $('#add-hab', v); if (e2) e2.onclick = () => formModal({ title: 'Ajouter / renouveler une habilitation', fields: [
     { name: 'kind', label: 'Type (choisir ou saisir un nouveau référentiel)', type: 'datalist', options: HAB_KINDS, value: 'Électrique (NF C 18-510)' }, { name: 'symbol', label: 'Symbole / catégorie (ex. B2V BR, R486 B, Opérateur)', type: 'datalist', options: habSymbols(), required: true },
     { name: 'issued', label: 'Date de délivrance', type: 'date' }, { name: 'expires', label: 'Fin de validité', type: 'date', required: true }, { name: 'org', label: 'Organisme' },
