@@ -865,7 +865,7 @@ function seniority(entryDate) {
 function anniversaries(horizon = 30) {
   const out = []; const today = parseD(todayISO());
   const next = (dateStr) => { if (!dateStr) return null; const d0 = parseD(dateStr); let d = new Date(today.getFullYear(), d0.getMonth(), d0.getDate()); if (d < today) d = new Date(today.getFullYear() + 1, d0.getMonth(), d0.getDate()); return { d, years: d.getFullYear() - d0.getFullYear() }; };
-  (DF().technicians || []).filter((t) => t.active !== false).forEach((t) => {
+  (D().technicians || []).filter((t) => t.active !== false).forEach((t) => {
     [['birthDate', 'anniversaire'], ['entryDate', 'ancienneté']].forEach(([k, kind]) => {
       const n = next(t[k]); if (!n) return;
       const days = Math.round((n.d - today) / 864e5);
@@ -961,6 +961,8 @@ ROUTES.home = async (v) => {
   const civ = (rawName.match(/^(M\.|Mme|Monsieur|Madame)\s+/i) || [''])[0];
   const firstName = civ + (rawName.replace(/^(M\.|Mme|Monsieur|Madame)\s+/i, '').split(/\s+/)[0] || '');
   const attention = pendingTasks.length + habs.length + blocked.length + late.length + docsAlert.length + maintLate.length + repsOpen.length;
+  const homeMonths = (S.timelog || {}).months || {};
+  const scopedHomeMonths = PL.site === 'all' ? homeMonths : Object.fromEntries(Object.entries(homeMonths).map(([k, m]) => [k, { total: Number(((m || {}).bySite || {})[PL.site] || 0) }]));
   const heroStats = `
     <div class="hero-stats">
       <div><b>${active.length}</b><span>Chantiers actifs</span></div>
@@ -1051,7 +1053,7 @@ ROUTES.home = async (v) => {
     <div class="card">
       <h2>${ICON.chart} Heures validées par mois <a class="pill" href="#/temps" style="margin-left:auto;text-decoration:none">Détail</a></h2>
       <p class="muted small" style="margin:-.3rem 0 1rem">Heures pointées et validées, mois par mois.</p>
-      ${monthBars((S.timelog || {}).months || {}, new Date().getFullYear())}
+      ${monthBars(scopedHomeMonths, new Date().getFullYear())}
     </div>
     <div class="card">
       <h2>${ICON.truck} Parc & conformité</h2>
