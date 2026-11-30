@@ -3188,14 +3188,14 @@ ROUTES.envois = async (v) => {
     try { await api(x.method, x.path, body); await rejectedRemove(x.qid); toast('Envoyé ✔'); await refresh(); }
     catch (e) { x.error = e.message; x.body = body; x.rejectedAt = new Date().toISOString(); await rejectedSave(); throw e; }
   };
-  $$('[data-rj-send]', v).forEach((b) => (b.onclick = async () => {
+  $$$('[data-rj-send]', v).forEach((b) => (b.onclick = async () => {
     const x = find(b.dataset.rjSend); if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
     b.disabled = true;
     try { await resend(x, x.body); }
     catch (e) { await alertBox(e.message, 'Toujours refusé'); render(); }
     finally { if (b.isConnected) b.disabled = false; }
   }));
-  $$('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
+  $$$('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
     if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l’appareil.', 'Abandonner')) {
       b.disabled = true;
@@ -3203,7 +3203,7 @@ ROUTES.envois = async (v) => {
       catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
     }
   }));
-  $$('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+  $$$('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
     const x = find(b.dataset.rjFix);
     if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
@@ -4070,14 +4070,14 @@ async function preuvePDF(bundle) {
     doc.save(`attestation-tracabilite-${todayISO()}.pdf`);
   } catch (e) { toast('PDF non généré : ' + e.message); }
 }
-$$('[data-rj-send]', v).forEach((b) => (b.onclick = async () => {
+$$$('[data-rj-send]', v).forEach((b) => (b.onclick = async () => {
     const x = find(b.dataset.rjSend); if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
     b.disabled = true;
     try { await resend(x, x.body); }
     catch (e) { await alertBox(e.message, 'Toujours refusé'); render(); }
     finally { if (b.isConnected) b.disabled = false; }
   }));
-  $('$$('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
+  $$$('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
     if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) {
       b.disabled = true;
@@ -4085,7 +4085,7 @@ $$('[data-rj-send]', v).forEach((b) => (b.onclick = async () => {
       catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
     }
   }));
-  $('$$('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+  $$$('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
     const x = find(b.dataset.rjFix);
     if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
@@ -4960,7 +4960,7 @@ async function preuvePDF(bundle) {
       catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
     }
   }));
-  $('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+  $$('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
     const x = find(b.dataset.rjFix);
     if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
@@ -5834,7 +5834,7 @@ async function preuvePDF(bundle) {
     catch (e) { await alertBox(e.message, 'Toujours refusé'); render(); }
     finally { if (b.isConnected) b.disabled = false; }
   }));
-  $('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
     if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) {
       b.disabled = true;
@@ -5842,7 +5842,7 @@ async function preuvePDF(bundle) {
       catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
     }
   }));
-  $('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+  $$('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
     const x = find(b.dataset.rjFix);
     if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
@@ -7583,7 +7583,7 @@ async function preuvePDF(bundle) {
     catch (e) { await alertBox(e.message, 'Toujours refusé'); render(); }
     finally { if (b.isConnected) b.disabled = false; }
   }));
-  $('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
     if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) {
       b.disabled = true;
@@ -7591,7 +7591,7 @@ async function preuvePDF(bundle) {
       catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
     }
   }));
-  $('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+  $$('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
     const x = find(b.dataset.rjFix);
     if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
@@ -8466,7 +8466,7 @@ async function preuvePDF(bundle) {
       catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
     }
   }));
-  $('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+  $$('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
     const x = find(b.dataset.rjFix);
     if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
@@ -9340,7 +9340,7 @@ async function preuvePDF(bundle) {
     catch (e) { await alertBox(e.message, 'Toujours refusé'); render(); }
     finally { if (b.isConnected) b.disabled = false; }
   }));
-  $('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
+  $$('[data-rj-drop]', v).forEach((b) => (b.onclick = async () => {
     if (!find(b.dataset.rjDrop)) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (await confirmBox('Abandonner définitivement cette saisie ? Elle sera supprimée de l\'appareil.', 'Abandonner')) {
       b.disabled = true;
@@ -9348,7 +9348,7 @@ async function preuvePDF(bundle) {
       catch (e) { toast(e.message || 'Suppression impossible'); if (b.isConnected) b.disabled = false; }
     }
   }));
-  $('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
+  $$('[data-rj-fix]', v).forEach((b) => (b.onclick = () => {
     const x = find(b.dataset.rjFix);
     if (!x) return toast('Cette saisie n’existe plus. Actualisez la page.');
     if (!x.body || typeof x.body !== 'object') return toast('Le contenu de cette saisie est incomplet.');
