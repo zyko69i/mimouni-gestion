@@ -1267,3 +1267,31 @@ table.hm tbody tr:last-child td { border-bottom: 0; }
 .module-warn .mw svg{flex:none;width:18px;height:18px}
 .module-warn .mw span{flex:1}
 .module-warn .mw a{font-weight:600;text-decoration:underline;color:inherit}
+
+
+/* Correctifs mobiles : formulaires entièrement défilables et menu toujours visible */
+.modal-bg {
+  align-items: flex-start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-top: max(1rem, env(safe-area-inset-top));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+.modal {
+  flex: 0 0 auto;
+  max-height: calc(100dvh - max(2rem, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.menu-toggle { position: relative; z-index: 42; flex: 0 0 40px; min-width: 40px; }
+.menu-toggle svg { display: block; width: 21px; height: 21px; }
+@media (max-width: 960px) {
+  .menu-toggle { display: inline-flex !important; visibility: visible !important; opacity: 1 !important; }
+}
+@media (max-width: 640px) {
+  .modal-bg { padding-left: .65rem; padding-right: .65rem; }
+  .modal { max-height: calc(100dvh - 1.3rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding: 1.1rem; }
+  .modal form { min-height: 0; }
+}
