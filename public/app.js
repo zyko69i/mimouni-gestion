@@ -1274,7 +1274,7 @@ ROUTES.chantier = async (v, id) => {
   </div>
   <div class="card"><div class="head"><h2>Tâches</h2>${canTask ? '<button class="btn primary sm" id="new-task">+ Tâche</button>' : ''}</div>
     <div class="table-wrap"><table><thead><tr><th>Tâche</th><th>Statut</th><th>Prévu</th><th>Réalisé</th><th>Échéance</th><th>Affecté à</th><th></th></tr></thead><tbody>
-    ${tasks.map((t) => { const mine = isTech() && t.assignee === S.me.technicianId; const edit = canTask || mine; return `<tr><td>${esc(t.title)}${t.status === 'Bloquée' ? `<br><span class="small err">Bloquée : ${esc(t.blockReason)}</span>` : ''}${t.conflicts && t.conflicts.length && !isTech() ? '<br><span class="pill orange">Conflit de modification signalé</span>' : ''}</td><td>${statusPill(t.status)}</td><td>${h(t.plannedHours)}</td><td>${h(realH(t))}</td><td>${fmtD(t.end)} ${taskLate(t) ? '<span class="pill red">Retard</span>' : ''}</td><td>${esc(techName(t.assignee))}</td><td>${edit ? `<button class="btn sm" data-task="${t.id}">Mettre à jour</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">Aucune tâche.</td></tr>'}
+    ${tasks.map((t) => { const mine = isTech() && !isInvite() && !!S.me.technicianId && t.assignee === S.me.technicianId; const edit = canTask || mine; return `<tr><td>${esc(t.title)}${t.status === 'Bloquée' ? `<br><span class="small err">Bloquée : ${esc(t.blockReason)}</span>` : ''}${t.conflicts && t.conflicts.length && !isTech() ? '<br><span class="pill orange">Conflit de modification signalé</span>' : ''}</td><td>${statusPill(t.status)}</td><td>${h(t.plannedHours)}</td><td>${h(realH(t))}</td><td>${fmtD(t.end)} ${taskLate(t) ? '<span class="pill red">Retard</span>' : ''}</td><td>${esc(techName(t.assignee))}</td><td>${edit ? `<button class="btn sm" data-task="${t.id}">Mettre à jour</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">Aucune tâche.</td></tr>'}
     </tbody></table></div></div>
   <div class="grid g2">
     <div class="card"><h2>Matériel installé</h2>${equip.map((e) => `<div class="list"><div class="item"><a href="#/equipement/${encodeURIComponent(e.id)}">${esc(e.name)}</a><span class="muted small">${esc(e.id)}</span></div></div>`).join('') || '<p class="muted">Aucun équipement.</p>'}</div>
@@ -1745,7 +1745,7 @@ ROUTES.equipement = async (v, id) => {
   hist.forEach((x) => { if (x.type === 'correction') (corrections[x.correctsId] = corrections[x.correctsId] || []).push(x); if (x.type === 'masquage') masks[x.correctsId] = x; });
   const entryHTML = (x) => {
     const corr = corrections[x.id] || []; const mask = masks[x.id];
-    const canCorrect = (!isTech() || x.author === S.me.login) && x.type !== 'masquage';
+    const canCorrect = !isInvite() && (!isTech() || x.author === S.me.login) && x.type !== 'masquage';
     return `<div class="ev ${x.type} ${corr.length ? 'corrected' : ''}" data-entry="${x.id}">
       <b>${esc({ intervention: 'Intervention', remarque: 'Remarque', photo: 'Photo', correction: 'Correction', masquage: 'Masquage' }[x.type] || x.type)}</b>
       <span class="muted small">· ${esc(x.authorName || x.author)} · ${fmtDT(x.at)}${x.duration ? ' · ' + h(x.duration) : ''}${x.offline ? ' · saisie hors ligne' : ''}</span>
