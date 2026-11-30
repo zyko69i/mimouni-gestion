@@ -2827,12 +2827,13 @@ ROUTES.temps = async (v) => {
   if (isTech()) { v.innerHTML = '<div class="card"><p>Le suivi du temps est réservé aux responsables.</p></div>'; return; }
   const tl = S.timelog || { months: {} };
   const months = tl.months || {};
+  const scopedMonths = PL.site === 'all' ? months : Object.fromEntries(Object.entries(months).map(([k, m]) => [k, { ...m, total: Number(((m || {}).bySite || {})[PL.site] || 0) }]));
   const years = [...new Set(Object.keys(months).map((k) => Number(k.slice(0, 4))))].sort((a, b) => b - a);
   const year = Number(PL.tempsYear || years[0] || new Date().getFullYear());
   const keys = monthNames.map((_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
-  const yearTotal = keys.reduce((a, k) => a + (months[k]?.total || 0), 0);
+  const yearTotal = keys.reduce((a, k) => a + (scopedMonths[k]?.total || 0), 0);
   const thisMonth = todayISO().slice(0, 7);
-  const monthTotal = months[thisMonth]?.total || 0;
+  const monthTotal = scopedMonths[thisMonth]?.total || 0;
   const techs = siteTechs().filter((t) => t.active !== false);
   const byTech = techs.map((t) => ({ t, hours: keys.reduce((a, k) => a + ((months[k]?.byTech || {})[t.id] || 0), 0) })).sort((a, b) => b.hours - a.hours);
   const activeTechs = byTech.filter((x) => x.hours > 0).length;
@@ -2850,7 +2851,7 @@ ROUTES.temps = async (v) => {
   <div class="card section">
     <h2>${ICON.chart} Heures validées par mois – ${year}</h2>
     <p class="muted small" style="margin:-.3rem 0 1.2rem">Chaque barre représente un mois ; la bande continue sous les barres montre la répartition cumulée de l'année.</p>
-    ${monthBars(months, year)}
+    ${monthBars(scopedMonths, year)}
   </div>
   <div class="grid g2 section">
     <div class="card"><h2>${ICON.site} Par site</h2><p class="muted small" style="margin:-.3rem 0 .9rem">Volume horaire validé sur ${year}.</p>${hbars(bySite, { unit: 'h', max: Math.max(1, ...bySite.map((x) => x.v)) })}</div>
