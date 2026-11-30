@@ -97,6 +97,29 @@ async function scope(user) {
   return { chantierIds, techIds: new Set(me ? [me] : []), chantiers, technicians, assignments };
 }
 
+function visibleSitesFor(user, sc) {
+  const ids = new Set(sc.chantiers.map((c) => c.siteId).filter(Boolean));
+  if (user.role === 'invite' && user.siteId) ids.add(user.siteId);
+  if (user.role === 'technicien' && user.technicianId) {
+    const ownTech = sc.technicians.find((t) => t.id === user.technicianId);
+    if (ownTech && ownTech.siteId) ids.add(ownTech.siteId);
+  }
+  return ids;
+}
+function canSeeScopedRecord(record, user, sc) {
+  if (user.role === 'admin') return true;
+  if (record.chantierId) return sc.chantierIds.has(record.chantierId);
+  const sites = visibleSitesFor(user, sc);
+  if (record.siteId) return sites.has(record.siteId);
+  return user.role === 'chef';
+}
+function canSeeEquipmentRecord(e, user, sc) {
+  if (user.role === 'admin') return true;
+  if (user.role === 'chef') return !e.chantierId || sc.chantierIds.has(e.chantierId);
+  if (e.chantierId) return sc.chantierIds.has(e.chantierId);
+  return !!e.siteId && visibleSitesFor(user, sc).has(e.siteId);
+}
+
 function redactTech(t, user) {
   if (user.role === 'admin' || t.id === user.technicianId) return t;
   // Chef : pas de données personnelles sensibles
@@ -398,6 +421,7 @@ async function route(req) {
   if (!user) return json(401, { error: 'Connexion requise.' });
   const isAdmin = user.role === 'admin';
   const body = ['POST', 'PUT', 'PATCH'].includes(m) ? await req.json().catch(() => ({})) : {};
+  if (user.role === 'invite' && m !== 'GET' && !(r0 === 'me' && ((r1 === 'password' && m === 'POST') || (r1 === 'mfa' && m === 'POST')))) return deny('Compte invité en lecture seule.');
 
   // ----- Moi -----
   if (r0 === 'me' && !r1 && m === 'GET') return ok(publicUser(user));
@@ -452,7 +476,9 @@ async function route(req) {
       if (String(body.password || '').length < 10) return bad('Mot de passe : au moins 10 caractères.');
       const techLink = str(body.technicianId, 40);
       if (techLink && (await db.list('users')).some((x) => x.technicianId === techLink)) return bad('Cette fiche technicien est déjà liée à un autre compte.');
-      const u = { login: loginName, name: str(body.name, 80) || loginName, role: body.role, technicianId: str(body.technicianId, 40), hash: hashPassword(body.password), active: true, tokenVersion: 0, createdAt: now(), demo: !!body.demo };
+      const siteId = str(body.siteId, 20);
+      if (body.role === 'invite' && (!siteId || !(await db.get('sites', siteId)))) return bad('Choisissez le site auquel le compte invité aura accès.');
+      const u = { login: loginName, name: str(body.name, 80) || loginName, role: body.role, technicianId: str(body.technicianId, 40), siteId: body.role === 'invite' ? siteId : '', hash: hashPassword(body.password), active: true, tokenVersion: 0, createdAt: now(), demo: !!body.demo };
       await db.put('users', loginName, u);
       await log(user, 'compte créé', 'utilisateur', loginName, u.role);
       return ok(publicUser(u));
@@ -467,6 +493,12 @@ async function route(req) {
         if (techLink && (await db.list('users')).some((x) => x.login !== u.login && x.technicianId === techLink)) return bad('Cette fiche technicien est déjà liée à un autre compte.');
         u.technicianId = techLink;
       }
+      if (body.siteId !== undefined) {
+        const siteId = str(body.siteId, 20);
+        if (u.role === 'invite' && (!siteId || !(await db.get('sites', siteId)))) return bad('Choisissez le site auquel le compte invité aura accès.');
+        u.siteId = u.role === 'invite' ? siteId : '';
+      }
+      if (u.role === 'invite' && !u.siteId) return bad('Un compte invité doit être rattaché à un site.');
       if (body.role && ROLES.includes(body.role) && body.role !== 'admin') u.role = body.role;
       if (body.active !== undefined) { u.active = !!body.active; u.tokenVersion = (u.tokenVersion || 0) + 1; }
       if (body.password) { if (String(body.password).length < 10) return bad('Mot de passe : au moins 10 caractères.'); u.hash = hashPassword(body.password); u.tokenVersion = (u.tokenVersion || 0) + 1; }
@@ -608,7 +640,7 @@ async function route(req) {
   if (r0 === 'tasks') {
     const sc = await scope(user);
     if (m === 'POST' && !r1) {
-      if (user.role === 'technicien') return deny();
+      if (user.role === 'technicien' || user.role === 'invite') return deny();
       if (!sc.chantierIds.has(body.chantierId)) return deny('Chantier non autorisé.');
       { const err = firstErr(badHours(body.plannedHours, 'Heures prévues'), badHours(body.doneHours, 'Heures réalisées'), badOrder(date(body.start), date(body.end), 'L\'échéance ne peut pas être avant la date de début.')); if (err) return bad(err); }
       const t = { id: 'K' + rid(8), chantierId: body.chantierId, title: str(body.title, 200), status: TASK_STATUS.includes(body.status) ? body.status : 'À faire', plannedHours: num(body.plannedHours), doneHours: num(body.doneHours), start: date(body.start), end: date(body.end), assignee: str(body.assignee, 20), requiredHab: str(body.requiredHab, 40), blockReason: str(body.blockReason, 300), createdAt: now(), updatedAt: now(), history: [] };
@@ -739,9 +771,9 @@ async function route(req) {
 
   // ----- Équipements et historique -----
   if (r0 === 'equipment') {
-    if (r1 && user.role === 'chef') {
+    if (r1 && user.role !== 'admin') {
       const eqc = await db.get('equipment', r1);
-      if (eqc && eqc.chantierId && !(await scope(user)).chantierIds.has(eqc.chantierId)) return deny('Ce matériel appartient à un chantier qui n\'est pas le vôtre.');
+      if (eqc && !canSeeEquipmentRecord(eqc, user, await scope(user))) return deny('Ce matériel n\'est pas dans le périmètre de votre site ou de vos chantiers.');
     }
     if (m === 'POST' && !r1) {
       if (!isAdmin) return deny('Seul l\'administrateur crée les fiches matériel et leurs QR codes.');
@@ -852,7 +884,7 @@ async function route(req) {
 
   // ----- Sites (Paluel, Tricastin, Cruas…) -----
   if (r0 === 'sites') {
-    if (m === 'GET' && !r1) return ok(await db.list('sites'));
+    if (m === 'GET' && !r1) { const all = await db.list('sites'); if (user.role === 'admin' || user.role === 'chef') return ok(all); const sc = await scope(user); const ids = visibleSitesFor(user, sc); return ok(all.filter((x) => ids.has(x.id))); }
     if (m === 'POST' && !r1) {
       if (!isAdmin) return deny();
       const site = { id: 'S' + rid(6), name: str(body.name, 80), code: str(body.code, 12), address: str(body.address, 200), type: str(body.type, 40) || 'Centrale nucléaire', manager: str(body.manager, 80), notes: str(body.notes, 500), createdAt: now() };
@@ -877,7 +909,7 @@ async function route(req) {
   if (r0 === 'vehicles') {
     const VEH_STATUS = ['Disponible', 'Affecté', 'Atelier', 'Hors service'];
     const VEH_TYPES = ['Fourgon', 'Camionnette', 'Voiture', 'Utilitaire', 'Camion nacelle', 'Pick-up'];
-    if (m === 'GET' && !r1) return ok(await db.list('vehicles'));
+    if (m === 'GET' && !r1) { const all = await db.list('vehicles'); if (user.role === 'admin' || user.role === 'chef') return ok(all); const sc = await scope(user); const ids = visibleSitesFor(user, sc); return ok(all.filter((x) => x.siteId && ids.has(x.siteId))); }
     if (m === 'POST' && !r1) {
       if (!isAdmin && user.role !== 'chef') return deny();
       const v = {
@@ -1161,7 +1193,7 @@ async function route(req) {
 
   // ----- Mouvements d'équipements (transferts entre sites) -----
   if (r0 === 'movements') {
-    if (m === 'GET' && !r1) return ok(await db.list('movements'));
+    if (m === 'GET' && !r1) { const all = await db.list('movements'); if (user.role === 'admin' || user.role === 'chef') return ok(all); const sc = await scope(user); const ids = visibleSitesFor(user, sc); return ok(all.filter((x) => x.fromSite && x.toSite && ids.has(x.fromSite) && ids.has(x.toSite))); }
     if (m === 'POST' && !r1) {
       if (!isAdmin) return deny('Seul l\'administrateur enregistre un transfert d\'équipement.');
       const eq = await db.get('equipment', str(body.equipId, 30));
