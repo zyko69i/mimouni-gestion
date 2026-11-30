@@ -1571,9 +1571,9 @@ ROUTES.absences = async (v) => {
       { name: 'time', label: 'Heure (pour un retard)', type: 'time' }, { name: 'motif', label: 'Commentaire / motif', type: 'textarea' },
     ], onSubmit: async (vals) => { const r = await api('POST', 'absences', vals, { queueable: true, kind: 'absence', label: 'Absence ' + techName(vals.techId) + ' le ' + fmtD(vals.start) }); toast(r.queued ? 'Hors ligne : signalement enregistré sur l\'appareil.' : 'Signalement enregistré'); if (!r.queued) refresh(); } });
   };
-  $$('[data-val]', v).forEach((b) => (b.onclick = async () => { await api('PUT', 'absences/' + b.dataset.val, { status: 'Validée' }); toast('Validée'); refresh(); }));
-  $$('[data-ref]', v).forEach((b) => (b.onclick = async () => { await api('PUT', 'absences/' + b.dataset.ref, { status: 'Refusée' }); toast('Refusée'); refresh(); }));
-  $$('[data-edit-abs]', v).forEach((b) => (b.onclick = () => { const a = D().absences.find((x) => x.id === b.dataset.editAbs); formModal({ title: 'Corriger l\'absence (correction tracée)', fields: [
+  $('[data-val]', v).forEach((b) => (b.onclick = async () => { b.disabled = true; try { await api('PUT', 'absences/' + b.dataset.val, { status: 'Validée' }); toast('Absence validée'); refresh(); } catch (err) { toast(err.message || 'Validation impossible'); b.disabled = false; } }));
+  $('[data-ref]', v).forEach((b) => (b.onclick = async () => { b.disabled = true; try { await api('PUT', 'absences/' + b.dataset.ref, { status: 'Refusée' }); toast('Absence refusée'); refresh(); } catch (err) { toast(err.message || 'Refus impossible'); b.disabled = false; } }));
+  $('[data-edit-abs]', v).forEach((b) => (b.onclick = () => { const a = D().absences.find((x) => x.id === b.dataset.editAbs); if (!a) { toast('Cette absence n’existe plus. Actualisez la page.'); return; } formModal({ title: 'Corriger l\'absence (correction tracée)', fields: [
     { name: 'type', label: 'Type', type: 'select', options: ABS_TYPES.map((x) => [x, absLabel({ type: x })]), value: a.type }, { name: 'start', label: 'Du', type: 'date', value: a.start }, { name: 'end', label: 'Au', type: 'date', value: a.end }, { name: 'motif', label: 'Motif', type: 'textarea', value: a.motif },
   ], onSubmit: async (vals) => { await api('PUT', 'absences/' + a.id, vals); toast('Absence corrigée'); refresh(); } }); }));
 };
