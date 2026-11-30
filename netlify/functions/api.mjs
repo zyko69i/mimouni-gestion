@@ -77,7 +77,7 @@ async function scope(user) {
   if (user.role === 'invite') {
     const siteId = str(user.siteId, 20);
     const techIds = new Set(technicians.filter((t) => t.siteId === siteId).map((t) => t.id));
-    const visibleChantiers = chantiers.filter((c) => c.siteId === siteId || (c.team || []).some((id) => techIds.has(id)));
+    const visibleChantiers = chantiers.filter((c) => c.siteId === siteId);
     const chantierIds = new Set(visibleChantiers.map((c) => c.id));
     assignments.filter((a) => chantierIds.has(a.chantierId)).forEach((a) => techIds.add(a.techId));
     return { chantierIds, techIds, chantiers, technicians, assignments: assignments.filter((a) => chantierIds.has(a.chantierId)), siteId };
