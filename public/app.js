@@ -112,7 +112,7 @@ async function loadData() {
     await idb.set('bootstrap', d);
     if (d.me && !['technicien', 'invite'].includes(d.me.role)) {
       try { S.timelog = await api('GET', 'stats/hours'); } catch { S.timelog = S.timelog || null; }
-    }
+    } else { S.timelog = null; }
   } catch (e) {
     if (e instanceof Offline || !navigator.onLine) {
       const d = await idb.get('bootstrap');
