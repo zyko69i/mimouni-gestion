@@ -3304,8 +3304,9 @@ ROUTES.rgpd = async (v) => {
         const f = e.target;
         const dpoNext = {}; ['name', 'email', 'phone', 'address', 'delegateName', 'delegateEmail', 'supervisoryAuthority', 'registryUrl'].forEach((k) => { dpoNext[k] = f.elements[k].value.trim(); });
         const list = $$('.proc', f).map((row) => { const o = {}; $$('[data-p]', row).forEach((i) => { o[i.dataset.p] = i.value.trim(); }); return o; }).filter((p) => p.name);
+        const submit = f.querySelector('[type=submit]'); if (submit) submit.disabled = true;
         try { await api('PUT', 'rgpd/settings', { dpo: dpoNext, processors: list }); toast('Coordonnées DPO enregistrées'); close(); render(); }
-        catch (err) { $('[data-err]', root).textContent = err.message; }
+        catch (err) { $('[data-err]', root).textContent = err.message; if (submit) submit.disabled = false; }
       };
     });
   };
