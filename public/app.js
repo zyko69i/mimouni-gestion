@@ -2885,7 +2885,7 @@ ROUTES.alertes = async (v) => {
 // ---------------- Journal (admin) ----------------
 ROUTES.journal = async (v) => {
   if (!isAdmin()) { v.innerHTML = '<div class="card">Réservé à l\'administrateur.</div>'; return; }
-  const j = await api('GET', 'journal');
+  let j = []; try { j = await api('GET', 'journal'); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message || 'Journal indisponible')}</p></div>`; return; }
   v.innerHTML = `<div class="head"><h1>Journal d'activité</h1><span class="muted small">Ajout seul – 300 dernières actions</span></div><div class="card"><div class="table-wrap"><table><thead><tr><th>Date</th><th>Qui</th><th>Action</th><th>Élément</th><th>Détail</th></tr></thead><tbody>${j.map((x) => `<tr><td class="small">${fmtDT(x.at)}</td><td>${esc(x.who)}</td><td>${esc(x.action)}</td><td class="small">${esc(x.entity)} ${esc(x.id)}</td><td class="small">${esc(x.detail)}</td></tr>`).join('')}</tbody></table></div></div>`;
 };
 
@@ -2926,14 +2926,14 @@ ROUTES.reglages = async (v) => {
     { name: 'active', label: 'Accès', type: 'select', options: [['1', 'Actif'], ['0', 'Désactivé (départ)']], value: u.active ? '1' : '0' },
     { name: 'password', label: 'Nouveau mot de passe (laisser vide pour ne pas changer)', autocomplete: 'off' },
   ], onSubmit: async (vals) => { const body = { name: vals.name, role: vals.role, technicianId: vals.technicianId, active: vals.active === '1' }; if (vals.password) body.password = vals.password; await api('PUT', 'users/' + u.login, body); toast('Compte mis à jour'); refresh(); } }); }));
-  $('#bk-now', v).onclick = async () => { const r = await api('POST', 'backups'); toast('Sauvegarde créée : ' + r.name); render(); };
+  $('#bk-now', v).onclick = async () => { const b = $('#bk-now', v); b.disabled = true; try { const r = await api('POST', 'backups'); toast('Sauvegarde créée : ' + r.name); render(); } catch (e) { toast(e.message || 'Sauvegarde impossible'); } finally { b.disabled = false; } };
   $$('[data-restore]', v).forEach((b) => (b.onclick = () => formModal({ title: 'Restaurer une sauvegarde', submitLabel: 'Restaurer maintenant',
     intro: `<div class="notice"><b>Attention :</b> le logiciel va revenir <b>exactement</b> à l'état de la sauvegarde « ${esc(b.dataset.restore)} ». Tout ce qui a été créé ou modifié depuis (chantiers, tâches, heures, absences, matériel, historique, comptes) sera <b>retiré</b>. Une sauvegarde de sécurité de l'état actuel est faite juste avant. Le compte administrateur actuel est conservé.</div>`,
     fields: [{ name: 'confirm', label: 'Pour confirmer, tapez RESTAURER en majuscules', required: true, autocomplete: 'off' }],
     onSubmit: async (vals) => { if (vals.confirm !== 'RESTAURER') throw new Error('Tapez exactement RESTAURER (en majuscules) pour confirmer.'); const r = await api('POST', `backups/${encodeURIComponent(b.dataset.restore)}/restore`, { confirm: vals.confirm }); toast(`Restauration faite : ${r.restored} fiches remises, ${r.removed} retirées. Sécurité : ${r.safety}`, 8000); refresh(); } })));
   mountNotifCard($('#notif-slot', v)).catch((e) => { const el = $('#notif-slot', v); if (el) el.innerHTML = `<div class="card"><h2>Notifications email</h2><p class="err">${esc(e.message)}</p></div>`; });
-  $('#demo-load', v).onclick = async () => { if (!(await confirmBox('Charger des données d\'exemple (techniciens, chantiers, tâches… marqués « Exemple ») dans le logiciel ? Elles s\'ajoutent à vos vraies données, jusqu\'à ce que vous les effaciez.', 'Charger les exemples'))) return; await api('POST', 'demo'); toast('Données d\'exemple chargées'); refresh(); };
-  $('#demo-clear', v).onclick = async () => { if (await confirmBox('Effacer toutes les données marquées « Exemple » ? Vos vraies données ne sont pas touchées.', 'Effacer')) { const r = await api('DELETE', 'demo'); toast(r.removed + ' éléments d\'exemple effacés'); refresh(); } };
+  $('#demo-load', v).onclick = async () => { if (!(await confirmBox('Charger des données d\'exemple (techniciens, chantiers, tâches… marqués « Exemple ») dans le logiciel ? Elles s\'ajoutent à vos vraies données, jusqu\'à ce que vous les effaciez.', 'Charger les exemples'))) return; const b = $('#demo-load', v); b.disabled = true; try { await api('POST', 'demo'); toast('Données d\'exemple chargées'); refresh(); } catch (e) { toast(e.message || 'Chargement impossible'); b.disabled = false; } };
+  $('#demo-clear', v).onclick = async () => { if (await confirmBox('Effacer toutes les données marquées « Exemple » ? Vos vraies données ne sont pas touchées.', 'Effacer')) { const b = $('#demo-clear', v); b.disabled = true; try { const r = await api('DELETE', 'demo'); toast(r.removed + ' éléments d\'exemple effacés'); refresh(); } catch (e) { toast(e.message || 'Suppression impossible'); b.disabled = false; } } };
 };
 function genPassword() { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; const b = new Uint32Array(12); crypto.getRandomValues(b); return [...b].map((x) => a[x % a.length]).join(''); }
 
