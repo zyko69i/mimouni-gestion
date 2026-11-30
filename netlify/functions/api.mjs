@@ -122,12 +122,17 @@ function canSeeEquipmentRecord(e, user, sc) {
 
 function redactTech(t, user) {
   if (user.role === 'admin' || t.id === user.technicianId) return t;
-  // Chef : pas de données personnelles sensibles
+  if (user.role === 'invite') {
+    const { phone, email, address, birthDate, notes, personalNotes, ...rest } = t;
+    return rest;
+  }
+  // Chef et technicien : pas de données personnelles sensibles hors fiche propre.
   const { address, birthDate, personalNotes, ...rest } = t;
   return rest;
 }
 
 function redactAbsence(a, user) {
+  if (user.role === 'invite') return { ...a, type: a.type === 'maladie' ? 'absence' : a.type, motif: '', history: [] };
   if (user.role === 'admin' || a.techId === user.technicianId) return a;
   if (a.type === 'maladie') return { ...a, type: 'absence', motif: '', history: [] };
   return a;
