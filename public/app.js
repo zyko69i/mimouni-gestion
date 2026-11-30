@@ -2900,7 +2900,7 @@ ROUTES.temps = async (v) => {
   const techs = siteTechs().filter((t) => t.active !== false);
   const byTech = techs.map((t) => ({ t, hours: keys.reduce((a, k) => a + ((months[k]?.byTech || {})[t.id] || 0), 0) })).sort((a, b) => b.hours - a.hours);
   const activeTechs = byTech.filter((x) => x.hours > 0).length;
-  const avg = activeTechs ? yearTotal / activeTechs : 0;
+  const avg = PL.site === 'all' && activeTechs ? yearTotal / activeTechs : null;
   const bySite = sitesList().filter((st) => PL.site === 'all' || st.id === PL.site).map((st) => ({ l: st.name, v: Math.round(keys.reduce((a, k) => a + ((months[k]?.bySite || {})[st.id] || 0), 0)) }));
   const byChantier = siteChantiers().map((c) => ({ l: c.name, v: Math.round(keys.reduce((a, k) => a + ((months[k]?.byChantier || {})[c.id] || 0), 0)) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
   v.innerHTML = `<div class="head"><div><h1>Temps & production</h1><p class="muted small" style="margin:.3rem 0 0">Heures validées, mois par mois et par année. Source : feuilles d'heures validées.</p></div>
@@ -2909,7 +2909,7 @@ ROUTES.temps = async (v) => {
     ${kpi(h(yearTotal), 'Heures validées ' + year, '', '', { icon: 'clock', sub: `${Object.keys(months).length} mois d'historique` })}
     ${kpi(h(monthTotal), 'Mois en cours', '', '', { icon: 'cal', sub: monthLabel(thisMonth) })}
     ${kpi(activeTechs, 'Techniciens actifs', '', '', { icon: 'users', sub: `${techs.length} techniciens${PL.site !== 'all' ? ' sur le site' : ''}` })}
-    ${kpi(h(avg), 'Moyenne par technicien', '', '', { icon: 'chart', sub: 'Sur l\'année sélectionnée' })}
+    ${kpi(avg === null ? '–' : h(avg), 'Moyenne par technicien', '', '', { icon: 'chart', sub: avg === null ? 'Ventilation par site indisponible' : 'Sur l\'année sélectionnée' })}
   </div>
   <div class="card section">
     <h2>${ICON.chart} Heures validées par mois – ${year}</h2>
@@ -2923,7 +2923,7 @@ ROUTES.temps = async (v) => {
   <div class="card section">
     <h2>${ICON.users} Détail par technicien</h2>
     <div class="table-wrap"><table data-sort><thead><tr><th>Technicien</th><th>Métier</th><th>Site</th><th>Heures ${year}</th><th>Part</th><th>Mois en cours</th></tr></thead><tbody>
-    ${byTech.map(({ t, hours }) => `<tr class="click" data-t="${esc(t.id)}"><td><b>${esc(t.firstName + ' ' + t.lastName)}</b></td><td class="small">${esc(t.metier || t.position || '–')}</td><td>${sitePill(t.siteId) || '–'}</td><td data-v="${hours}">${h(hours)}</td><td data-v="${yearTotal ? hours / yearTotal : 0}"><div class="bar thin"><i style="width:${yearTotal ? Math.min(100, (hours / yearTotal) * 400) : 0}%"></i></div></td><td>${h((months[thisMonth]?.byTech || {})[t.id] || 0)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucune heure validée.</td></tr>'}
+    ${byTech.map(({ t, hours }) => `<tr class="click" data-t="${esc(t.id)}"><td><b>${esc(t.firstName + ' ' + t.lastName)}</b></td><td class="small">${esc(t.metier || t.position || '–')}</td><td>${sitePill(t.siteId) || '–'}</td><td>${PL.site === 'all' ? h(hours) : '–'}</td><td>${PL.site === 'all' ? `<div class="bar thin"><i style="width:${yearTotal ? Math.min(100, (hours / yearTotal) * 400) : 0}%"></i></div>` : '–'}</td><td>${h((months[thisMonth]?.byTech || {})[t.id] || 0)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucune heure validée.</td></tr>'}
     </tbody></table></div>
   </div>`;
   const ysel = $('#temps-year', v); if (ysel) ysel.onchange = () => { PL.tempsYear = Number(ysel.value); render(); };
