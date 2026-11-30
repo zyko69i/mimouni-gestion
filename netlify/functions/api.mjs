@@ -968,7 +968,7 @@ async function route(req) {
     if (!siteId) return true;
     if (user2.role === 'admin') return true;
     const sc2 = await scope(user2);
-    return sc2.chantiers.some((c) => c.siteId === siteId);
+    return sc2.chantiers.some((c) => sc2.chantierIds.has(c.id) && c.siteId === siteId);
   };
   if (r0 === 'documents') {
     if (m === 'GET' && !r1) {
