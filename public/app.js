@@ -1700,12 +1700,12 @@ function printLabel(e) {
 }
 ROUTES.equipement = async (v, id) => {
   let e = DF().equipment.find((x) => x.id === id);
-  if (!e) { try { e = await api('GET', 'equipment/' + id); } catch { /* */ } }
+  if (!e) { try { e = await api('GET', 'equipment/' + encodeURIComponent(id)); } catch { /* */ } }
   if (!e) { v.innerHTML = `<div class="card"><p class="err">Équipement « ${esc(id)} » introuvable.</p><a href="#/scanner">Retour au scanner</a></div>`; return; }
   let hist = []; let fromCache = false;
-  try { hist = await api('GET', `equipment/${e.id}/history`); await idb.set('hist-' + e.id, hist); }
+  try { hist = await api('GET', `equipment/${encodeURIComponent(e.id)}/history`); await idb.set('hist-' + e.id, hist); }
   catch { hist = (await idb.get('hist-' + e.id)) || []; fromCache = true; }
-  const pending = S.queue.filter((q) => q.path === `equipment/${e.id}/history`);
+  const pending = S.queue.filter((q) => q.path === `equipment/${encodeURIComponent(e.id)}/history`);
   const corrections = {}; const masks = {};
   hist.forEach((x) => { if (x.type === 'correction') (corrections[x.correctsId] = corrections[x.correctsId] || []).push(x); if (x.type === 'masquage') masks[x.correctsId] = x; });
   const entryHTML = (x) => {
@@ -1804,7 +1804,7 @@ ROUTES.equipement = async (v, id) => {
   ], onSubmit: async (vals) => {
     if (!vals.content && !vals.photos.length) throw new Error('Ajoutez une description ou une photo.');
     const body = { ...vals, clientAt: new Date().toISOString(), clientId: uid() };
-    const r = await api('POST', `equipment/${e.id}/history`, body, { queueable: true, kind: 'intervention', label: 'Intervention sur ' + e.name });
+    const r = await api('POST', `equipment/${encodeURIComponent(e.id)}/history`, body, { queueable: true, kind: 'intervention', label: 'Intervention sur ' + e.name });
     toast(r.queued ? 'Hors ligne : enregistré sur l\'appareil (envoi au retour du réseau).' : 'Intervention enregistrée'); render();
   } }));
   $$('[data-correct]', v).forEach((b) => (b.onclick = () => {
@@ -1817,8 +1817,8 @@ ROUTES.equipement = async (v, id) => {
       toast(r.queued ? 'Hors ligne : correction en attente.' : 'Correction ajoutée'); render();
     } });
   }));
-  on('#qr-regen', async () => { if (!(await confirmBox('Régénérer le QR code ? La version augmente et les anciennes étiquettes imprimées ne sont plus valables (le lien de la fiche reste identique).', 'Régénérer'))) return; try { await api('POST', `equipment/${e.id}/qr`, { action: 'regenerate', reason: 'régénération demandée' }); toast('QR code régénéré'); refresh(); } catch (ex) { toast(ex.message); } });
-  on('#qr-toggle', async () => { const act = e.qrDisabled ? 'reactivate' : 'deactivate'; const why = act === 'deactivate' ? await confirmBox('Désactiver ce QR code ? Le scan signalera une étiquette non valable.', 'Désactiver') : true; if (!why) return; try { await api('POST', `equipment/${e.id}/qr`, { action: act, reason: act === 'deactivate' ? 'étiquette retirée ou remplacée' : 'remise en service' }); toast(act === 'deactivate' ? 'QR code désactivé' : 'QR code réactivé'); refresh(); } catch (ex) { toast(ex.message); } });
+  on('#qr-regen', async () => { const button = $('#qr-regen', v); if (!button || button.disabled) return; if (!(await confirmBox('Régénérer le QR code ? La version augmente et les anciennes étiquettes imprimées ne sont plus valables (le lien de la fiche reste identique).', 'Régénérer'))) return; button.disabled = true; try { await api('POST', `equipment/${encodeURIComponent(e.id)}/qr`, { action: 'regenerate', reason: 'régénération demandée' }); toast('QR code régénéré'); refresh(); } catch (ex) { toast(ex.message || 'Régénération impossible'); if (button.isConnected) button.disabled = false; } });
+  on('#qr-toggle', async () => { const button = $('#qr-toggle', v); if (!button || button.disabled) return; const act = e.qrDisabled ? 'reactivate' : 'deactivate'; const why = act === 'deactivate' ? await confirmBox('Désactiver ce QR code ? Le scan signalera une étiquette non valable.', 'Désactiver') : true; if (!why) return; button.disabled = true; try { await api('POST', `equipment/${encodeURIComponent(e.id)}/qr`, { action: act, reason: act === 'deactivate' ? 'étiquette retirée ou remplacée' : 'remise en service' }); toast(act === 'deactivate' ? 'QR code désactivé' : 'QR code réactivé'); refresh(); } catch (ex) { toast(ex.message || 'Mise à jour du QR impossible'); if (button.isConnected) button.disabled = false; } });
   on('#eq-report', () => reportForm(e));
   $$('[data-mask]', v).forEach((b) => (b.onclick = () => {
     const targetId = b.dataset.mask;
@@ -2294,7 +2294,7 @@ async function chantierPDF(c) {
   if (equip.length) table([{ t: 'Code', w: 28 }, { t: 'Désignation', w: 70 }, { t: 'Type', w: 30 }, { t: 'Emplacement', w: 52 }], equip.map((e) => [e.id, e.name, e.type, e.location]));
   else kv('', 'Aucun équipement enregistré.');
   const interv = [];
-  for (const e of equip) { try { (await api('GET', `equipment/${e.id}/history`)).forEach((x) => interv.push({ ...x, eq: e.name })); } catch { /* hors ligne */ } }
+  for (const e of equip) { try { (await api('GET', `equipment/${encodeURIComponent(e.id)}/history`)).forEach((x) => interv.push({ ...x, eq: e.name })); } catch { /* hors ligne */ } }
   section('Interventions sur le matériel');
   // Les entrées masquées par l'administrateur (et les lignes de masquage) ne sortent pas dans le rapport remis au client
   const masked = new Set(interv.filter((x) => x.type === 'masquage').map((x) => x.correctsId));
