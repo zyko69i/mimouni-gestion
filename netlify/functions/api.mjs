@@ -493,13 +493,13 @@ async function route(req) {
         if (techLink && (await db.list('users')).some((x) => x.login !== u.login && x.technicianId === techLink)) return bad('Cette fiche technicien est déjà liée à un autre compte.');
         u.technicianId = techLink;
       }
-      if (body.siteId !== undefined) {
-        const siteId = str(body.siteId, 20);
+      if (body.role && ROLES.includes(body.role) && body.role !== 'admin') u.role = body.role;
+      if (body.siteId !== undefined || u.role !== 'invite') {
+        const siteId = body.siteId !== undefined ? str(body.siteId, 20) : str(u.siteId, 20);
         if (u.role === 'invite' && (!siteId || !(await db.get('sites', siteId)))) return bad('Choisissez le site auquel le compte invité aura accès.');
         u.siteId = u.role === 'invite' ? siteId : '';
       }
       if (u.role === 'invite' && !u.siteId) return bad('Un compte invité doit être rattaché à un site.');
-      if (body.role && ROLES.includes(body.role) && body.role !== 'admin') u.role = body.role;
       if (body.active !== undefined) { u.active = !!body.active; u.tokenVersion = (u.tokenVersion || 0) + 1; }
       if (body.password) { if (String(body.password).length < 10) return bad('Mot de passe : au moins 10 caractères.'); u.hash = hashPassword(body.password); u.tokenVersion = (u.tokenVersion || 0) + 1; }
       await db.put('users', u.login, u);
