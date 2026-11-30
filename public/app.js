@@ -2849,7 +2849,7 @@ ROUTES.sites = async (v) => {
     return `<div class="card site-card"><div class="sc-top"><span class="kpi-ico">${ICON.globe}</span><div><h2 style="margin:0">${esc(st.name)}</h2><span class="muted small">${esc(st.code || st.id)}${st.address ? ' · ' + esc(st.address) : ''}</span></div></div>
       <div class="sc-stats"><div><b>${techs}</b><span>techniciens</span></div><div><b>${chs}</b><span>chantiers</span></div><div><b>${eqs}</b><span>équipements</span></div><div><b>${vehs}</b><span>véhicules</span></div></div>
       ${habs ? `<p class="small" style="margin:.6rem 0 0"><span class="pill orange">${habs} habilitation${habs > 1 ? 's' : ''} à suivre</span></p>` : ''}
-      <div class="row" style="margin-top:.8rem"><button class="btn sm" data-site-edit="${st.id}">Modifier</button><a class="btn sm" href="#/chantiers">Voir les chantiers</a></div></div>`;
+      <div class="row" style="margin-top:.8rem"><button class="btn sm" data-site-edit="${esc(st.id)}">Modifier</button><a class="btn sm" href="#/chantiers">Tous les chantiers</a></div></div>`;
   }).join('') || '<div class="card"><p class="muted">Aucun site. Créez Paluel, Tricastin et Cruas pour structurer l\'activité.</p></div>'}</div>`;
   const nb = $('#new-site', v); if (nb) nb.onclick = () => siteForm();
   $('[data-site-edit]', v).forEach((b) => (b.onclick = () => { const site = sites.find((x) => x.id === b.dataset.siteEdit); if (site) siteForm(site); else toast('Ce site n’existe plus. Actualisez la page.'); }));
