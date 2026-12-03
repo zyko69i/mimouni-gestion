@@ -193,10 +193,23 @@ window.addEventListener('offline', () => { setOnline(false); });
 // ---------------- interface : modale, toast ----------------
 function modal(html, init, onClose) {
   const bg = document.createElement('div'); bg.className = 'modal-bg';
-  bg.innerHTML = `<div class="modal" role="dialog">${html}</div>`;
+  bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+  const prevFocus = document.activeElement;
   document.body.appendChild(bg);
-  const close = () => { bg.remove(); onClose && onClose(); };
-  bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+  const onKey = (e) => {
+    if (e.key === 'Escape' && bg.parentNode && bg === [...document.querySelectorAll('.modal-bg')].pop()) { e.preventDefault(); (bg._tryClose || close)(); }
+    if (e.key === 'Tab' && bg.parentNode) { // le focus reste dans la fenêtre
+      const f = [...bg.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  };
+  document.addEventListener('keydown', onKey);
+  const close = () => { document.removeEventListener('keydown', onKey); bg.remove(); try { prevFocus && prevFocus.focus && prevFocus.focus(); } catch {} onClose && onClose(); };
+  bg._close = close;
+  bg.addEventListener('click', (e) => { if (e.target === bg) (bg._tryClose || close)(); });
   bg.querySelectorAll('[data-close]').forEach((b) => (b.onclick = close));
   if (typeof init === 'function') init(bg.firstElementChild, close);
   close.remove = close;
@@ -216,28 +229,87 @@ function confirmBox(msg, okLabel = 'Confirmer') {
 function formModal({ title, fields, submitLabel = 'Enregistrer', onSubmit, intro = '' }) {
   const fh = fields.map((f) => {
     const v = f.value ?? '';
-    const req = f.required ? 'required' : '';
+    const req = f.required ? 'required aria-required="true"' : '';
     if (f.type === 'select') return `<label class="f">${esc(f.label)}<select name="${f.name}" ${req}>${f.options.map((o) => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select></label>`;
     if (f.type === 'textarea') return `<label class="f">${esc(f.label)}<textarea name="${f.name}" ${req} placeholder="${esc(f.placeholder || '')}">${esc(v)}</textarea></label>`;
     if (f.type === 'datalist') return `<label class="f">${esc(f.label)}<input type="text" name="${f.name}" value="${esc(v)}" list="dl-${esc(f.name)}" ${req} placeholder="${esc(f.placeholder || '')}" autocomplete="off"><datalist id="dl-${esc(f.name)}">${(f.options || []).map((o) => { const val = Array.isArray(o) ? o[0] : o; return `<option value="${esc(val)}"></option>`; }).join('')}</datalist></label>`;
     if (f.type === 'checks') return `<div class="f"><b class="small">${esc(f.label)}</b><div class="checks">${f.options.map(([val, lab]) => `<label><input type="checkbox" name="${f.name}" value="${esc(val)}" ${(v || []).includes(val) ? 'checked' : ''}> ${esc(lab)}</label>`).join('') || '<span class="muted">Aucun</span>'}</div></div>`;
     if (f.type === 'photos') return `<label class="f">${esc(f.label)}<input type="file" name="${f.name}" accept="image/*" multiple ${f.capture ? 'capture="environment"' : ''}></label>`;
-    return `<label class="f">${esc(f.label)}<input type="${f.type || 'text'}" name="${f.name}" value="${esc(v)}" ${req} ${f.step ? `step="${f.step}"` : ''} ${f.min !== undefined ? `min="${f.min}"` : ''} ${f.max !== undefined ? `max="${f.max}"` : ''} placeholder="${esc(f.placeholder || '')}" ${f.autocomplete ? `autocomplete="${f.autocomplete}"` : ''} ${f.maxlength ? `maxlength="${f.maxlength}"` : ''}></label>`;
+    return `<label class="f">${esc(f.label)}<input type="${f.type || 'text'}" name="${f.name}" value="${esc(v)}" ${req} ${f.type === 'tel' ? 'inputmode="tel"' : f.type === 'email' ? 'inputmode="email" autocapitalize="off" spellcheck="false"' : f.type === 'number' ? 'inputmode="decimal"' : ''} ${f.step ? `step="${f.step}"` : ''} ${f.min !== undefined ? `min="${f.min}"` : ''} ${f.max !== undefined ? `max="${f.max}"` : ''} placeholder="${esc(f.placeholder || '')}" ${f.autocomplete ? `autocomplete="${f.autocomplete}"` : ''} ${f.maxlength ? `maxlength="${f.maxlength}"` : ''}></label>`;
   }).join('');
-  modal(`<h2>${esc(title)}</h2>${intro}<form>${fh}<p class="err" data-err></p><div class="actions"><button type="button" class="btn" data-a="c">Annuler</button><button class="btn primary" type="submit">${esc(submitLabel)}</button></div></form>`,
+  modal(`<h2>${esc(title)}</h2>${intro}<form novalidate>${fh}<p class="err" data-err role="alert" aria-live="polite"></p><div class="actions"><button type="button" class="btn" data-a="c">Annuler</button><button class="btn primary" type="submit">${esc(submitLabel)}</button></div></form>`,
     (root, close) => {
       const form = root.querySelector('form');
-      root.querySelector('[data-a=c]').onclick = close;
+      const bg = root.parentNode;
+      const errBox = root.querySelector('[data-err]');
+      const snapshot = () => JSON.stringify([...new FormData(form).entries()].filter(([, v]) => typeof v === 'string'));
+      let initial = snapshot(); let busy = false;
+      // Fermer sans perdre une saisie : confirmation si le formulaire a été modifié
+      const hasPhotos = () => [...form.querySelectorAll('input[type=file]')].some((i) => i.files && i.files.length);
+      const tryClose = async () => {
+        if (busy) return;
+        if ((snapshot() !== initial || hasPhotos()) && !(await confirmBox('Quitter sans enregistrer ? Les informations saisies seront perdues.', 'Quitter'))) return;
+        close();
+      };
+      bg._tryClose = tryClose;
+      root.querySelector('[data-a=c]').onclick = tryClose;
+      // Premier champ actif
+      const first = form.querySelector('input:not([type=hidden]):not([type=file]):not([type=checkbox]),select,textarea');
+      if (first && !matchMedia('(pointer:coarse)').matches) setTimeout(() => first.focus(), 30);
+
+      const PAIRS = [['start', 'end'], ['start', 'endPlanned'], ['issued', 'expires'], ['date', 'returnDate'], ['receivedAt', 'ackAt'], ['date', 'nextDate']];
+      const clearErr = (el) => { el.removeAttribute('aria-invalid'); const n = el.closest('.f') && el.closest('.f').querySelector('.ferr'); if (n) n.remove(); };
+      const setErr = (el, msg) => {
+        clearErr(el); el.setAttribute('aria-invalid', 'true');
+        const box = el.closest('.f'); if (!box) return;
+        const n = document.createElement('span'); n.className = 'err small ferr'; n.setAttribute('role', 'alert'); n.textContent = msg; box.appendChild(n);
+      };
+      form.addEventListener('input', (e) => { clearErr(e.target); errBox.textContent = ''; });
+      form.addEventListener('change', (e) => { clearErr(e.target); });
+      const validate = () => {
+        const bad = [];
+        for (const f of fields) {
+          if (f.type === 'checks' || f.type === 'photos') continue;
+          const el = form.elements[f.name]; if (!el) continue;
+          clearErr(el);
+          const val = (el.value || '').trim();
+          if (f.required && !val) { bad.push([el, 'Ce champ est obligatoire.']); continue; }
+          if (!val) continue;
+          if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val)) bad.push([el, 'Adresse e-mail invalide.']);
+          else if (f.type === 'tel' && !/^[+\d][\d\s.()-]{5,}$/.test(val)) bad.push([el, 'Numéro de téléphone invalide.']);
+          else if (f.type === 'number') {
+            const n = Number(val.replace(',', '.'));
+            if (!Number.isFinite(n)) bad.push([el, 'Nombre invalide.']);
+            else if (f.min !== undefined && n < Number(f.min)) bad.push([el, 'La valeur doit être au moins ' + f.min + '.']);
+            else if (f.max !== undefined && n > Number(f.max)) bad.push([el, 'La valeur ne doit pas dépasser ' + f.max + '.']);
+          }
+        }
+        for (const [a, b] of PAIRS) {
+          const ea = form.elements[a], eb = form.elements[b];
+          if (ea && eb && ea.type === 'date' && eb.type === 'date' && ea.value && eb.value && eb.value < ea.value && !bad.some(([el]) => el === eb)) {
+            bad.push([eb, 'Cette date doit être postérieure ou égale à « ' + (ea.closest('label') ? ea.closest('label').firstChild.textContent.trim() : a) + ' ».']);
+          }
+        }
+        bad.forEach(([el, m]) => setErr(el, m));
+        if (bad.length) { bad[0][0].focus(); errBox.textContent = bad.length === 1 ? 'Merci de corriger le champ signalé.' : 'Merci de corriger les ' + bad.length + ' champs signalés.'; }
+        return !bad.length;
+      };
       form.onsubmit = async (e) => {
         e.preventDefault();
-        const vals = {};
-        for (const f of fields) {
-          if (f.type === 'checks') vals[f.name] = $$(`input[name="${f.name}"]:checked`, form).map((i) => i.value);
-          else if (f.type === 'photos') vals[f.name] = await compressFiles(form.elements[f.name].files);
-          else vals[f.name] = form.elements[f.name].value.trim();
-        }
-        const btn = form.querySelector('[type=submit]'); btn.disabled = true;
-        try { await onSubmit(vals); close(); } catch (err) { root.querySelector('[data-err]').textContent = err.message; btn.disabled = false; }
+        if (busy) return;
+        errBox.textContent = '';
+        if (!validate()) return;
+        busy = true;
+        const btn = form.querySelector('[type=submit]'); const label = btn.textContent; btn.disabled = true; btn.textContent = 'Enregistrement…';
+        try {
+          const vals = {};
+          for (const f of fields) {
+            if (f.type === 'checks') vals[f.name] = $$(`input[name="${f.name}"]:checked`, form).map((i) => i.value);
+            else if (f.type === 'photos') vals[f.name] = await compressFiles(form.elements[f.name].files);
+            else vals[f.name] = form.elements[f.name].value.trim();
+          }
+          await onSubmit(vals); busy = false; close();
+        } catch (err) { busy = false; errBox.textContent = err.message || 'Enregistrement impossible. Réessayez.'; btn.disabled = false; btn.textContent = label; }
       };
     });
 }
