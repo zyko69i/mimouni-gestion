@@ -591,6 +591,11 @@ function navGroups() {
       ...(r !== 'technicien' ? [['#/carburant', 'truck', 'Carburant'], ['#/entretien', 'gear', 'Entretien véhicules'], ['#/deplacements', 'send', 'Déplacements & frais'], ['#/stocks', 'box', 'Stocks'], ...(r === 'admin' ? [['#/baremes', 'list', 'Barèmes']] : [])] : []),
       ['#/scanner', 'scan', 'Scanner'],
     ] },
+    ...(r !== 'technicien' ? [{ label: 'Commercial & achats', items: [
+      ['#/clients', 'users', 'Clients'], ['#/prospects', 'chart', 'Prospects'], ['#/devis', 'doc', 'Devis'],
+      ...(r === 'admin' ? [['#/factures', 'list', 'Factures']] : []),
+      ['#/fournisseurs', 'box', 'Fournisseurs'], ['#/achats', 'box', 'Commandes d’achat'],
+    ] }] : []),
     { label: 'Documentation', items: [
       ['#/documents', 'doc', 'Bibliothèque'],
       ['#/courriers', 'send', 'Courriers'],
@@ -2541,6 +2546,8 @@ function regView(key) {
     if (isTech()) { v.innerHTML = '<div class="card"><p>Ce module est réservé aux responsables.</p></div>'; return; }
     let rows = []; try { rows = await api('GET', 'reg/' + R.api); } catch (e) { v.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
     const w = R.canWrite();
+    if (key === 'devis' || key === 'factures') { try { R.clientRows = await api('GET', 'reg/clients'); } catch { R.clientRows = []; } }
+    if (key === 'achats') { try { R.supplierRows = await api('GET', 'reg/fournisseurs'); } catch { R.supplierRows = []; } }
     v.innerHTML = `<div class="head"><div><h1>${esc(R.title)}</h1><p class="muted small" style="margin:.3rem 0 0">${esc(R.sub)}</p></div><div class="row">${w ? `<button class="btn primary" id="reg-new">${ICON.plus} ${esc(R.neu)}</button>` : ''}<button class="btn" id="reg-csv">${ICON.doc} Export CSV</button></div></div>
     <div class="grid g4 section">${R.kpis(rows).map(([val, lab, cls]) => kpi(val, lab, cls || '')).join('')}</div>
     <div class="card section"><div class="table-wrap"><table data-sort><thead><tr>${R.cols.map(([l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr class="${w ? 'click' : ''}" data-id="${esc(r.id)}">${R.cols.map(([, f]) => `<td>${f(r)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${R.cols.length}"><div class="empty">Aucune ligne pour l'instant.</div></td></tr>`}</tbody></table></div></div>`;
@@ -2600,23 +2607,33 @@ Object.assign(REGS, {
 ROUTES.couts = regView('couts');
 ROUTES.rentabilite = async (v) => {
   if (!isAdmin()) { v.innerHTML = '<div class="card"><p>Module réservé à l\'administrateur.</p></div>'; return; }
-  const [lines, trips] = await Promise.all([api('GET', 'reg/couts'), api('GET', 'reg/trips')]);
+  const [lines, trips, purchases, invoices] = await Promise.all([api('GET', 'reg/couts'), api('GET', 'reg/trips'), api('GET', 'reg/achats'), api('GET', 'reg/factures')]);
   const sum = (cid, type) => lines.filter((l) => l.chantierId === cid && l.type === type).reduce((a, l) => a + l.amount, 0);
   const rows = D().chantiers.map((c) => {
     const rate = (lines.filter((l) => l.chantierId === c.id && l.type.startsWith('Taux horaire')).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0] || {}).amount || 0;
     const hrs = progressOf(c.id).real || 0; const labor = Math.round(hrs * rate);
     const travel = trips.filter((t) => t.chantierId === c.id).reduce((a, t) => a + ((t.calc && t.calc.total) || 0), 0);
-    const costs = labor + travel + ['Matériaux', 'Location', 'Véhicules', 'Autres dépenses'].reduce((a, t) => a + sum(c.id, t), 0);
-    const budget = sum(c.id, 'Budget prévu'), order = sum(c.id, 'Montant de commande'), billable = sum(c.id, 'Montant facturable'), billed = sum(c.id, 'Montant facturé');
-    const revenue = billable || order; const margin = revenue - costs;
+    const receivedOrders = purchases.filter(x => x.chantierId === c.id && x.status === 'Reçue');
+    const receivedPurchases = receivedOrders.reduce((a, x) => a + (Number(x.amountHT) || 0), 0);
+    const manualMaterials = sum(c.id, 'Matériaux');
+    // Les matériaux passent par le registre Achats dès qu'une réception est liée :
+    // cela évite de compter deux fois une même commande saisie aussi en dépense manuelle.
+    const manualCosts = ['Location', 'Véhicules', 'Autres dépenses'].reduce((a, t) => a + sum(c.id, t), 0)
+      + (receivedOrders.length ? 0 : manualMaterials);
+    const costs = labor + travel + manualCosts + receivedPurchases;
+    const budget = sum(c.id, 'Budget prévu'), billable = sum(c.id, 'Montant facturable'), billedManual = sum(c.id, 'Montant facturé');
+    const linkedInvoices = invoices.filter(x => x.chantierId === c.id && !['Brouillon','Annulée'].includes(x.status));
+    const billed = linkedInvoices.reduce((a, x) => a + (Number(x.amountHT) || 0), 0) || billedManual;
+    const revenue = billable || billed; const margin = revenue - costs;
+    const materialsWarning = receivedOrders.length && manualMaterials > 0;
     const missing = [!budget && 'budget', !rate && 'taux horaire', !revenue && 'montant facturable'].filter(Boolean);
     const status = !budget && !revenue ? 'Données manquantes' : budget && costs > budget ? 'En dépassement' : billable > billed ? 'En attente de facturation' : budget && costs > 0.8 * budget ? 'À surveiller' : 'Rentable (estimé)';
-    return { c, hrs, rate, labor, travel, costs, budget, order, billable, billed, margin, missing, status };
+    return { c, hrs, rate, labor, travel, costs, budget, billable, billed, margin, missing, status, receivedPurchases, materialsWarning };
   });
   const cls = (s) => (s === 'En dépassement' ? 'red' : s === 'Rentable (estimé)' ? 'green' : s === 'Données manquantes' ? '' : 'orange');
   v.innerHTML = `<div class="head"><div><h1>Rentabilité des chantiers</h1><p class="muted small" style="margin:.3rem 0 0">Estimation de pilotage, jamais un résultat comptable définitif. Aucune écriture comptable, TVA ni paiement.</p></div><div class="row"><a class="btn" href="#/couts">Saisir les coûts et montants</a></div></div>
   <div class="grid g4 section">${kpi(rows.filter((r) => r.status === 'Rentable (estimé)').length, 'Rentables (estimé)', 'ok')}${kpi(rows.filter((r) => r.status === 'À surveiller').length, 'À surveiller', 'warn')}${kpi(rows.filter((r) => r.status === 'En dépassement').length, 'En dépassement', 'red')}${kpi(rows.filter((r) => r.status === 'En attente de facturation').length, 'En attente de facturation', 'warn')}</div>
-  <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Chantier</th><th>Budget</th><th>Facturable</th><th>Facturé</th><th>Heures</th><th>Main-d'œuvre</th><th>Déplacements</th><th>Coûts totaux</th><th>Marge estimée</th><th>Statut</th><th>Manque</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-c="${esc(r.c.id)}"><td><b>${esc(r.c.name)}</b></td><td>${r.budget ? eur(r.budget) : '–'}</td><td>${r.billable ? eur(r.billable) : '–'}</td><td>${r.billed ? eur(r.billed) : '–'}</td><td>${h(r.hrs)}</td><td>${r.rate ? eur(r.labor) : '–'}</td><td>${eur(r.travel)}</td><td>${eur(r.costs)}</td><td>${r.billable || r.order ? eur(r.margin) : '–'}</td><td><span class="pill ${cls(r.status)}">${esc(r.status)}</span></td><td class="small">${esc(r.missing.join(', ') || '–')}</td></tr>`).join('') || '<tr><td colspan="11"><div class="empty">Aucun chantier.</div></td></tr>'}</tbody></table></div></div>`;
+  <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Chantier</th><th>Budget</th><th>Facturable</th><th>Facturé</th><th>Heures</th><th>Main-d'œuvre</th><th>Déplacements</th><th>Achats reçus</th><th>Coûts totaux</th><th>Marge estimée</th><th>Statut</th><th>Manque</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-c="${esc(r.c.id)}"><td><b>${esc(r.c.name)}</b></td><td>${r.budget ? eur(r.budget) : '–'}</td><td>${r.billable ? eur(r.billable) : '–'}</td><td>${r.billed ? eur(r.billed) : '–'}</td><td>${h(r.hrs)}</td><td>${r.rate ? eur(r.labor) : '–'}</td><td>${eur(r.travel)}</td><td>${eur(r.receivedPurchases)}</td><td>${eur(r.costs)}${r.materialsWarning ? ' <span class="pill orange" title="Les dépenses manuelles Matériaux sont exclues car des achats reçus sont déjà liés.">Contrôle doublon matériaux</span>' : ''}</td><td>${r.billable || r.billed ? eur(r.margin) : '–'}</td><td><span class="pill ${cls(r.status)}">${esc(r.status)}</span></td><td class="small">${esc(r.missing.join(', ') || '–')}</td></tr>`).join('') || '<tr><td colspan="12"><div class="empty">Aucun chantier.</div></td></tr>'}</tbody></table></div></div>`;
   $$('tr[data-c]', v).forEach((tr) => (tr.onclick = () => (location.hash = '#/chantier/' + tr.dataset.c)));
   sortableTables(v);
 };
@@ -3776,3 +3793,108 @@ async function preuvePDF(bundle) {
     doc.save(`attestation-tracabilite-${todayISO()}.pdf`);
   } catch (e) { toast('PDF non généré : ' + e.message); }
 }
+
+
+/* Modules commerciaux et achats — écrans utilisant le registre sécurisé commun. */
+Object.assign(REGS, {
+  clients: {
+    api: 'clients', title: 'Clients', sub: 'Répertoire client centralisé et coordonnées de facturation.', neu: 'Nouveau client',
+    canWrite: () => isAdmin() || isChef(),
+    cols: [['Client', r => '<b>' + esc(r.name) + '</b>'], ['Type', r => esc(r.type || '–')], ['Contact', r => esc(r.contact || '–')], ['Téléphone', r => esc(r.phone || '–')], ['E-mail', r => esc(r.email || '–')], ['Statut', r => esc(r.status || '–')]],
+    fields: r => [
+      {name:'name',label:'Raison sociale / nom',value:r?.name,required:true},
+      {name:'type',label:'Type',type:'select',options:['Entreprise','Collectivité','Particulier','Autre'],value:r?.type || 'Entreprise'},
+      {name:'siret',label:'SIRET',value:r?.siret},{name:'vat',label:'N° TVA',value:r?.vat},
+      {name:'contact',label:'Contact principal',value:r?.contact},{name:'email',label:'E-mail',value:r?.email},
+      {name:'phone',label:'Téléphone',value:r?.phone},{name:'address',label:'Adresse de facturation',value:r?.address},
+      {name:'paymentTerms',label:'Conditions de règlement',value:r?.paymentTerms},
+      {name:'status',label:'Statut',type:'select',options:['Actif','Prospect','En pause','Archivé'],value:r?.status || 'Actif'},
+      {name:'notes',label:'Notes',type:'textarea',value:r?.notes}
+    ],
+    kpis: rows => [[rows.length,'Clients'],[rows.filter(x=>x.status==='Actif').length,'Actifs'],[rows.filter(x=>x.status==='Prospect').length,'Prospects']]
+  },
+  prospects: {
+    api:'prospects',title:'Prospects et opportunités',sub:'Suivi des contacts, potentiel commercial et prochaine action.',neu:'Nouvelle opportunité',
+    canWrite:()=>isAdmin()||isChef(),
+    cols:[['Prospect',r=>'<b>'+esc(r.name)+'</b>'],['Contact',r=>esc(r.contact||'–')],['Source',r=>esc(r.source||'–')],['Potentiel',r=>eur(r.estimatedAmount)],['Prochaine action',r=>dateCell(r.nextActionDate)],['Statut',r=>esc(r.status||'Nouveau')]],
+    fields:r=>[
+      {name:'name',label:'Entreprise / prospect',value:r?.name,required:true},{name:'contact',label:'Contact',value:r?.contact},
+      {name:'email',label:'E-mail',value:r?.email},{name:'phone',label:'Téléphone',value:r?.phone},{name:'source',label:'Origine du contact',value:r?.source},
+      {name:'estimatedAmount',label:'Montant potentiel HT (€)',type:'number',step:'0.01',value:r?.estimatedAmount},
+      {name:'nextActionDate',label:'Prochaine action le',type:'date',value:r?.nextActionDate},
+      {name:'status',label:'Étape commerciale',type:'select',options:['Nouveau','À contacter','En discussion','Devis à préparer','Gagné','Perdu'],value:r?.status||'Nouveau'},
+      {name:'notes',label:'Historique / notes',type:'textarea',value:r?.notes}
+    ],
+    kpis:rows=>[[rows.length,'Opportunités'],[rows.filter(x=>!['Gagné','Perdu'].includes(x.status)).length,'En cours'],[eur(rows.filter(x=>!['Gagné','Perdu'].includes(x.status)).reduce((a,x)=>a+(x.estimatedAmount||0),0)),'Potentiel en cours']]
+  },
+  devis: {
+    api:'devis',title:'Devis',sub:'Préparation et suivi des propositions commerciales. Les montants restent des données de gestion, pas une facturation certifiée.',neu:'Nouveau devis',
+    canWrite:()=>isAdmin()||isChef(),
+    cols:[['Référence',r=>'<b>'+esc(r.reference)+'</b>'],['Client',r=>esc(r.clientName)],['Date',r=>fmtD(r.issueDate)],['Validité',r=>dateCell(r.validUntil)],['HT',r=>eur(r.amountHT)],['TTC',r=>eur(r.amountTTC)],['Statut',r=>esc(r.status||'Brouillon')]],
+    fields:r=>[
+      {name:'reference',label:'Référence du devis',value:r?.reference,required:true},{name:'clientId',label:'Client enregistré',type:'select',options:[['','— Saisie libre —'],...(REGS.devis.clientRows||[]).map(x=>[x.id,x.name])],value:r?.clientId||''},
+      {name:'clientName',label:'Nom du client (si non enregistré)',value:r?.clientName},
+      {name:'chantierId',label:'Chantier lié',type:'select',options:chOptions(),value:r?.chantierId},
+      {name:'issueDate',label:'Date du devis',type:'date',value:r?.issueDate||todayISO(),required:true},{name:'validUntil',label:'Valable jusqu’au',type:'date',value:r?.validUntil},
+      {name:'description',label:'Objet / prestations',type:'textarea',value:r?.description,required:true},
+      {name:'amountHT',label:'Montant HT (€)',type:'number',step:'0.01',value:r?.amountHT,required:true},
+      {name:'vatRate',label:'TVA (%)',type:'number',step:'0.1',value:r?.vatRate??20},
+      {name:'amountTTC',label:'Montant TTC (€)',type:'number',step:'0.01',value:r?.amountTTC},
+      {name:'status',label:'Statut',type:'select',options:['Brouillon','Envoyé','Accepté','Refusé','Expiré','Annulé'],value:r?.status||'Brouillon'},
+      {name:'notes',label:'Notes',type:'textarea',value:r?.notes}
+    ],
+    kpis:rows=>[[rows.length,'Devis'],[rows.filter(x=>x.status==='Accepté').length,'Acceptés'],[eur(rows.filter(x=>x.status==='Accepté').reduce((a,x)=>a+(x.amountHT||0),0)),'HT accepté']]
+  },
+  factures: {
+    api:'factures',title:'Factures clients et règlements',sub:'Suivi administratif des échéances et paiements. Ne remplace pas un logiciel de facturation conforme.',neu:'Nouvelle facture',
+    canWrite:()=>isAdmin(),
+    cols:[['Référence',r=>'<b>'+esc(r.reference)+'</b>'],['Client',r=>esc(r.clientName)],['Émise le',r=>fmtD(r.issueDate)],['Échéance',r=>dateCell(r.dueDate)],['TTC',r=>eur(r.amountTTC)],['Réglé',r=>eur(r.paidAmount)],['Statut',r=>esc(r.status||'Brouillon')]],
+    fields:r=>[
+      {name:'reference',label:'N° facture',value:r?.reference,required:true},
+      {name:'clientId',label:'Client enregistré',type:'select',options:[['','— Saisie libre —'],...(REGS.factures.clientRows||[]).map(x=>[x.id,x.name])],value:r?.clientId||''},
+      {name:'clientName',label:'Nom du client (si non enregistré)',value:r?.clientName},{name:'chantierId',label:'Chantier lié',type:'select',options:chOptions(),value:r?.chantierId},
+      {name:'quoteRef',label:'Référence du devis',value:r?.quoteRef},{name:'issueDate',label:'Date d’émission',type:'date',value:r?.issueDate||todayISO(),required:true},
+      {name:'dueDate',label:'Date d’échéance',type:'date',value:r?.dueDate,required:true},
+      {name:'amountHT',label:'Montant HT (€)',type:'number',step:'0.01',value:r?.amountHT,required:true},
+      {name:'vatRate',label:'TVA (%)',type:'number',step:'0.1',value:r?.vatRate??20},
+      {name:'amountTTC',label:'Montant TTC (€)',type:'number',step:'0.01',value:r?.amountTTC},
+      {name:'paidAmount',label:'Montant déjà réglé (€)',type:'number',step:'0.01',value:r?.paidAmount??0},
+      {name:'paidOn',label:'Date du dernier règlement',type:'date',value:r?.paidOn},
+      {name:'status',label:'Statut',type:'select',options:['Brouillon','Émise','Partiellement réglée','Payée','En retard','Annulée'],value:r?.status||'Brouillon'},
+      {name:'notes',label:'Notes',type:'textarea',value:r?.notes}
+    ],
+    kpis:rows=>[[rows.length,'Factures'],[eur(rows.reduce((a,x)=>a+(x.amountTTC||0),0)),'Total TTC'],[eur(rows.reduce((a,x)=>a+Math.max(0,(x.amountTTC||0)-(x.paidAmount||0)),0)),'Reste à encaisser']]
+  },
+  fournisseurs: {
+    api:'fournisseurs',title:'Fournisseurs',sub:'Répertoire des fournisseurs, contacts et conditions.',neu:'Nouveau fournisseur',
+    canWrite:()=>isAdmin()||isChef(),
+    cols:[['Fournisseur',r=>'<b>'+esc(r.name)+'</b>'],['SIRET',r=>esc(r.siret||'–')],['Contact',r=>esc(r.contact||'–')],['E-mail',r=>esc(r.email||'–')],['Téléphone',r=>esc(r.phone||'–')],['Statut',r=>esc(r.status||'Actif')]],
+    fields:r=>[
+      {name:'name',label:'Raison sociale',value:r?.name,required:true},{name:'siret',label:'SIRET',value:r?.siret},
+      {name:'contact',label:'Contact',value:r?.contact},{name:'email',label:'E-mail',value:r?.email},{name:'phone',label:'Téléphone',value:r?.phone},
+      {name:'address',label:'Adresse',value:r?.address},{name:'paymentTerms',label:'Conditions de règlement',value:r?.paymentTerms},
+      {name:'status',label:'Statut',type:'select',options:['Actif','Suspendu','Archivé'],value:r?.status||'Actif'},
+      {name:'notes',label:'Notes',type:'textarea',value:r?.notes}
+    ],
+    kpis:rows=>[[rows.length,'Fournisseurs'],[rows.filter(x=>x.status==='Actif').length,'Actifs'],[rows.filter(x=>x.status==='Suspendu').length,'Suspendus']]
+  },
+  achats: {
+    api:'achats',title:'Commandes fournisseurs',sub:'Suivi des commandes, réceptions et rattachement aux chantiers.',neu:'Nouvelle commande',
+    canWrite:()=>isAdmin()||isChef(),
+    cols:[['Référence',r=>'<b>'+esc(r.reference)+'</b>'],['Fournisseur',r=>esc(r.supplierName)],['Chantier',r=>esc((chantierById(r.chantierId)||{}).name||'–')],['Date',r=>fmtD(r.orderDate)],['Livraison prévue',r=>dateCell(r.expectedDate)],['HT',r=>eur(r.amountHT)],['Statut',r=>esc(r.status||'À valider')]],
+    fields:r=>[
+      {name:'reference',label:'Référence commande',value:r?.reference,required:true},
+      {name:'supplierId',label:'Fournisseur enregistré',type:'select',options:[['','— Saisie libre —'],...(REGS.achats.supplierRows||[]).map(x=>[x.id,x.name])],value:r?.supplierId||''},
+      {name:'supplierName',label:'Nom du fournisseur (si non enregistré)',value:r?.supplierName},{name:'chantierId',label:'Chantier lié',type:'select',options:chOptions(),value:r?.chantierId},
+      {name:'orderDate',label:'Date de commande',type:'date',value:r?.orderDate||todayISO(),required:true},
+      {name:'expectedDate',label:'Livraison prévue',type:'date',value:r?.expectedDate},
+      {name:'itemSummary',label:'Articles / prestations commandés',type:'textarea',value:r?.itemSummary,required:true},
+      {name:'amountHT',label:'Montant HT (€)',type:'number',step:'0.01',value:r?.amountHT,required:true},
+      {name:'status',label:'Statut',type:'select',options:['À valider','Commandée','Partiellement reçue','Reçue','Annulée'],value:r?.status||'À valider'},
+      {name:'receivedOn',label:'Date de réception',type:'date',value:r?.receivedOn},{name:'invoiceRef',label:'Référence facture fournisseur',value:r?.invoiceRef},
+      {name:'notes',label:'Notes',type:'textarea',value:r?.notes}
+    ],
+    kpis:rows=>[[rows.length,'Commandes'],[eur(rows.reduce((a,x)=>a+(x.amountHT||0),0)),'Achats HT'],[rows.filter(x=>['Commandée','Partiellement reçue'].includes(x.status)).length,'En attente de réception']]
+  }
+});
+['clients','prospects','devis','factures','fournisseurs','achats'].forEach(k => { ROUTES[k] = regView(k); });
