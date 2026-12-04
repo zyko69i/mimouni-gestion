@@ -579,6 +579,7 @@ function navGroups() {
         ['#/temps', 'chart', 'Temps & production'],
         ['#/alertes', 'bell', 'Alertes', alertCount],
         ['#/assistant', 'chat', 'Assistant'],
+        ...(r === 'admin' ? [['#/agents', 'activity', 'Agents NEXUS']] : []),
         ...(r === 'admin' ? [['#/rentabilite', 'chart', 'Rentabilité'], ['#/couts', 'list', 'Coûts chantier']] : []),
       ] : []),
     ] },
@@ -791,7 +792,7 @@ async function render() {
   const map = { chantier: 'chantiers', technicien: 'techniciens', equipement: 'materiel', plus: 'plus' };
   const activeKey = map[key] || key;
   $$('[data-nav]').forEach((a) => { const n = a.dataset.nav.split('/')[1] || 'home'; a.classList.toggle('active', n === activeKey); });
-  const PAGE_LABEL = { home: isTech() ? 'Mon activité' : 'Tableau de bord', chantiers: 'Chantiers', chantier: 'Chantier', planning: 'Planning', pointage: 'Pointage des heures', techniciens: 'Techniciens', technicien: 'Fiche technicien', absences: 'Présences & absences', materiel: 'Matériel', equipement: 'Équipement', scanner: 'Scanner', rapports: 'Rapports', alertes: 'Alertes', journal: "Journal d'activité", reglages: 'Réglages', profil: 'Mon profil', plus: 'Plus', envois: 'Envois refusés', vehicules: 'Parc véhicules', habilitations: 'Habilitations', temps: 'Temps & production', sites: 'Sites', documents: 'Bibliothèque documentaire', courriers: 'Courriers', maintenance: 'Maintenance', rentabilite: 'Rentabilité', couts: 'Coûts chantier', assistant: 'Assistant', caces: 'CACES', dict: 'DICT / DT', consignation: 'Consignation', dosimetrie: 'Dosimétrie', soustraitants: 'Sous-traitants', recompenses: 'Récompenses', evolution: 'Évolution professionnelle', signatures: 'Signatures', carburant: 'Carburant', entretien: 'Entretien véhicules', deplacements: 'Déplacements & frais', stocks: 'Stocks', baremes: 'Barèmes', rgpd: 'RGPD & DPO', partages: 'Délégation d\'accès', stockage: 'Stockage et synchronisation', etiquettes: 'Étiquettes QR', preuves: 'Preuves et traçabilité' };
+  const PAGE_LABEL = { home: isTech() ? 'Mon activité' : 'Tableau de bord', chantiers: 'Chantiers', chantier: 'Chantier', planning: 'Planning', pointage: 'Pointage des heures', techniciens: 'Techniciens', technicien: 'Fiche technicien', absences: 'Présences & absences', materiel: 'Matériel', equipement: 'Équipement', scanner: 'Scanner', rapports: 'Rapports', alertes: 'Alertes', journal: "Journal d'activité", reglages: 'Réglages', profil: 'Mon profil', plus: 'Plus', envois: 'Envois refusés', vehicules: 'Parc véhicules', habilitations: 'Habilitations', temps: 'Temps & production', sites: 'Sites', documents: 'Bibliothèque documentaire', courriers: 'Courriers', maintenance: 'Maintenance', rentabilite: 'Rentabilité', couts: 'Coûts chantier', assistant: 'Assistant', agents: 'Agents NEXUS', caces: 'CACES', dict: 'DICT / DT', consignation: 'Consignation', dosimetrie: 'Dosimétrie', soustraitants: 'Sous-traitants', recompenses: 'Récompenses', evolution: 'Évolution professionnelle', signatures: 'Signatures', carburant: 'Carburant', entretien: 'Entretien véhicules', deplacements: 'Déplacements & frais', stocks: 'Stocks', baremes: 'Barèmes', rgpd: 'RGPD & DPO', partages: 'Délégation d\'accès', stockage: 'Stockage et synchronisation', etiquettes: 'Étiquettes QR', preuves: 'Preuves et traçabilité' };
   const label = PAGE_LABEL[key] || 'Gestion';
   const elPage = $('#tb-page'); if (elPage) elPage.textContent = label;
   const elCrumb = $('#tb-crumb-page'); if (elCrumb) elCrumb.textContent = label;
@@ -937,6 +938,13 @@ function presentToday() {
 
 ROUTES.home = async (v) => {
   if (isTech()) return viewMyActivity(v);
+  let agentEvents = [];
+  if (isAdmin()) { try { agentEvents = await api('GET', 'agents/events'); } catch { agentEvents = []; } }
+  const agentCardHTML = isAdmin() ? `<div class="card section">
+    <h2>${ICON.activity} Retours des agents NEXUS <a class="pill" href="#/agents" style="margin-left:auto;text-decoration:none">Tout voir</a></h2>
+    <p class="muted small" style="margin:-.3rem 0 .9rem">${agentEvents.length} compte rendu(s) reçu(s) · derniers messages des agents autorisés</p>
+    ${agentEvents.slice(0,4).map(x => `<a class="item" href="#/agents" style="text-decoration:none;color:inherit"><span style="flex:1;min-width:0"><b>${esc(x.agentName)}</b> · ${esc(x.title)}<br><span class="muted small">${esc(x.summary.slice(0,150))}</span></span><span class="pill ${x.status === 'error' ? 'red' : x.status === 'warning' ? 'orange' : x.status === 'success' ? 'green' : ''}">${esc(x.status)}</span></a>`).join('') || '<div class="empty">Aucun retour NEXUS reçu pour le moment.</div>'}
+  </div>` : '';
   const d = D(); const day = todayISO();
   const active = d.chantiers.filter((c) => c.status === 'En cours');
   const late = d.chantiers.filter(isLate);
@@ -1033,6 +1041,7 @@ ROUTES.home = async (v) => {
       ${alertsRows}
     </div>
   </div>
+  ${agentCardHTML}
   ${anniversariesCard()}
   <div class="grid g2 section">
     <div class="card">
@@ -2619,6 +2628,24 @@ ROUTES.rentabilite = async (v) => {
   <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Chantier</th><th>Budget</th><th>Facturable</th><th>Facturé</th><th>Heures</th><th>Main-d'œuvre</th><th>Déplacements</th><th>Coûts totaux</th><th>Marge estimée</th><th>Statut</th><th>Manque</th></tr></thead><tbody>${rows.map((r) => `<tr class="click" data-c="${esc(r.c.id)}"><td><b>${esc(r.c.name)}</b></td><td>${r.budget ? eur(r.budget) : '–'}</td><td>${r.billable ? eur(r.billable) : '–'}</td><td>${r.billed ? eur(r.billed) : '–'}</td><td>${h(r.hrs)}</td><td>${r.rate ? eur(r.labor) : '–'}</td><td>${eur(r.travel)}</td><td>${eur(r.costs)}</td><td>${r.billable || r.order ? eur(r.margin) : '–'}</td><td><span class="pill ${cls(r.status)}">${esc(r.status)}</span></td><td class="small">${esc(r.missing.join(', ') || '–')}</td></tr>`).join('') || '<tr><td colspan="11"><div class="empty">Aucun chantier.</div></td></tr>'}</tbody></table></div></div>`;
   $$('tr[data-c]', v).forEach((tr) => (tr.onclick = () => (location.hash = '#/chantier/' + tr.dataset.c)));
   sortableTables(v);
+};
+
+// Retours des agents NEXUS : consultation en lecture seule par l'administrateur.
+ROUTES.agents = async (v) => {
+  if (!isAdmin()) { v.innerHTML = '<div class="card"><p>Ce module est réservé à l’administrateur.</p></div>'; return; }
+  const rows = await api('GET', 'agents/events');
+  v.innerHTML = `<div class="head"><div><h1>Agents NEXUS</h1><p class="muted small" style="margin:.3rem 0 0">Comptes rendus reçus des agents autorisés. Les messages sont consultables, ils ne déclenchent aucune action métier.</p></div><button class="btn" id="ag-refresh">Actualiser</button></div>
+    <div class="grid g4 section">
+      ${kpi(rows.length, 'Messages reçus', '', '', { icon: 'activity' })}
+      ${kpi(rows.filter(x => x.status === 'error').length, 'Erreurs', rows.some(x => x.status === 'error') ? 'red' : 'ok', '', { icon: 'alert' })}
+      ${kpi(rows.filter(x => x.status === 'warning').length, 'Avertissements', rows.some(x => x.status === 'warning') ? 'warn' : 'ok', '', { icon: 'bell' })}
+      ${kpi(new Set(rows.map(x => x.agentId)).size, 'Agents actifs', '', '', { icon: 'users' })}
+    </div>
+    <div class="card section"><div class="table-wrap"><table data-sort><thead><tr><th>Réception</th><th>Agent</th><th>Type</th><th>Compte rendu</th><th>Statut</th></tr></thead><tbody>
+      ${rows.map(x => `<tr><td class="small">${fmtDT(x.receivedAt)}</td><td><b>${esc(x.agentName)}</b><br><span class="muted small">${esc(x.agentId)}</span></td><td>${esc(x.eventType)}</td><td><b>${esc(x.title)}</b><br><span class="small">${esc(x.summary)}</span></td><td><span class="pill ${x.status === 'error' ? 'red' : x.status === 'warning' ? 'orange' : x.status === 'success' ? 'green' : ''}">${esc(x.status)}</span></td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">Aucun message reçu. La passerelle doit être configurée côté serveur puis appelée par les agents.</div></td></tr>'}
+    </tbody></table></div></div>`;
+  $('#ag-refresh', v).onclick = () => render();
+  cardifyTables(v);
 };
 
 // Assistant (Partie 22) : données internes uniquement, aucune action, tout est journalisé.
