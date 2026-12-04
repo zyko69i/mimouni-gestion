@@ -50,14 +50,26 @@ Les champs `event_id`, `agent_id`, `event_type`, `status`, `title`, `summary` et
 5. Les événements sont des comptes rendus non fiables : ils restent en lecture seule et ne peuvent pas exécuter de commandes ni modifier les collections métier.
 6. Journaliser les réceptions, refus et consultations sans enregistrer le secret ni les données sensibles inutiles.
 
+## Passerelle déjà ajoutée dans la branche
+
+- Réception : `POST /api/agents/events` (sans session utilisateur, mais avec signature HMAC obligatoire).
+- Consultation : `GET /api/agents/events` (session administrateur obligatoire).
+- Variables serveur requises :
+  - `MIMOUNI_AGENTS_WEBHOOK_SECRET` : secret HMAC d'au moins 32 caractères.
+  - `MIMOUNI_AGENT_IDS` : liste des identifiants autorisés séparés par des virgules.
+- En-têtes obligatoires : `x-agent-timestamp` (Unix en secondes) et `x-agent-signature` (`sha256=<hex>`).
+- Signature attendue : HMAC-SHA256 du texte `<timestamp>.<corps JSON brut>`, avec le secret serveur.
+- Un événement de plus de 16 Ko est refusé. Les détails sont limités à 8 Ko. Un identifiant déjà reçu renvoie `duplicate: true` et n'est pas réenregistré.
+- Le tableau de bord affiche les quatre derniers événements et la page Agents NEXUS affiche l'historique (100 derniers événements).
+
 ## Étapes d'implémentation
 
 - [x] Identifier le routeur, l'adaptateur de stockage, le registre assistant et l'assistant Agnès/Groq existant.
 - [x] Confirmer qu'aucune passerelle NEXUS/webhook n'est actuellement raccordée dans les fichiers inspectés.
-- [ ] Ajouter une collection dédiée aux événements agents.
-- [ ] Ajouter une route webhook HMAC avec validation, anti-rejeu et idempotence.
-- [ ] Ajouter des routes de consultation réservées aux profils autorisés.
-- [ ] Ajouter un bloc « Agents » au tableau de bord : dernier état, dernier compte rendu, alertes et historique.
+- [x] Ajouter une collection dédiée aux événements agents (`agent_events`).
+- [x] Ajouter `POST /api/agents/events` avec HMAC-SHA256, fenêtre temporelle de 5 minutes, liste d'agents autorisés et idempotence par `agent_id + event_id`.
+- [x] Ajouter `GET /api/agents/events`, réservé à l'administrateur.
+- [x] Ajouter un bloc « Retours des agents NEXUS » au tableau de bord et une page d'historique réservée à l'administrateur.
 - [ ] Définir les identifiants réels des agents et leur correspondance avec les outils/boîtes existants.
 - [ ] Configurer les secrets côté hébergeur, sans les committer.
 - [ ] Tester les signatures valides/invalides, le rejeu, les permissions, les doublons et l'affichage.
