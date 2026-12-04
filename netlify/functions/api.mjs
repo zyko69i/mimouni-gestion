@@ -428,7 +428,7 @@ async function route(req) {
   const body = ['POST', 'PUT', 'PATCH'].includes(m) ? await req.json().catch(() => ({})) : {};
 
   if (r0 === 'agents' && r1 === 'events' && m === 'GET') {
-    if (!['admin', 'chef'].includes(user.role)) return deny();
+    if (user.role !== 'admin') return deny();
     const events = await db.list('agent_events');
     return ok(events.sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt))).slice(0, 100));
   }
