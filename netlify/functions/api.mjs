@@ -1,6 +1,6 @@
 // API MIMOUNI INDUSTRIEL ÉLECTRICITÉ – une seule fonction, contrôle d'accès
 // côté serveur sur CHAQUE route (rôles : admin, chef, technicien).
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHmac, createHash, timingSafeEqual } from 'node:crypto';
 import * as db from '../lib/db.mjs';
 import { hashPassword, verifyPassword, signToken, readToken, newTotpSecret, verifyTotp } from '../lib/auth.mjs';
 import { DEMO } from '../lib/demo.mjs';
@@ -348,6 +348,52 @@ async function clearDemo(user) {
   return ok({ ok: true, removed: n });
 }
 
+
+async function receiveAgentEvent(req) {
+  const secret = process.env.MIMOUNI_AGENTS_WEBHOOK_SECRET || '';
+  if (secret.length < 32) return json(503, { error: 'Passerelle agents non configurée.' });
+  const timestamp = req.headers.get('x-agent-timestamp') || '';
+  const signature = (req.headers.get('x-agent-signature') || '').replace(/^sha256=/i, '').toLowerCase();
+  const seconds = Number(timestamp);
+  if (!/^\d{10}$/.test(timestamp) || !Number.isFinite(seconds) || Math.abs(Date.now() / 1000 - seconds) > 300) return json(401, { error: 'Horodatage invalide ou expiré.' });
+  const raw = await req.text();
+  if (raw.length > 16000) return json(413, { error: 'Événement trop volumineux.' });
+  const expected = createHmac('sha256', secret).update(timestamp + '.' + raw).digest();
+  const supplied = Buffer.from(signature, 'hex');
+  if (!/^[a-f0-9]{64}$/.test(signature) || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return json(401, { error: 'Signature invalide.' });
+  let event;
+  try { event = JSON.parse(raw); } catch { return bad('JSON invalide.'); }
+  const allowed = new Set((process.env.MIMOUNI_AGENT_IDS || '').split(',').map(x => x.trim()).filter(Boolean));
+  const agentId = str(event.agent_id, 80);
+  const eventId = str(event.event_id, 120);
+  const type = str(event.event_type, 30);
+  const status = str(event.status, 20);
+  const title = str(event.title, 160);
+  const summary = str(event.summary, 3000);
+  const occurredAt = str(event.occurred_at, 40);
+  if (!allowed.size || !allowed.has(agentId)) return json(403, { error: 'Agent non autorisé.' });
+  if (!/^[a-zA-Z0-9._:-]{6,120}$/.test(eventId)) return bad('Identifiant d’événement invalide.');
+  if (!['report', 'alert', 'task_result', 'status'].includes(type)) return bad('Type d’événement invalide.');
+  if (!['success', 'warning', 'error', 'running'].includes(status)) return bad('Statut invalide.');
+  if (!title || !summary || !Number.isFinite(Date.parse(occurredAt))) return bad('Titre, résumé et date sont obligatoires.');
+  const details = event.details && typeof event.details === 'object' && !Array.isArray(event.details) ? event.details : {};
+  if (JSON.stringify(details).length > 8000) return bad('Détails trop volumineux.');
+  const id = createHash('sha256').update(agentId + ':' + eventId).digest('hex').slice(0, 40);
+  const existing = await db.get('agent_events', id);
+  if (existing) return ok({ accepted: true, duplicate: true, id });
+  const related = event.related && typeof event.related === 'object' ? {
+    module: str(event.related.module, 40),
+    record_id: str(event.related.record_id, 100)
+  } : {};
+  const record = {
+    id, eventId, agentId, agentName: str(event.agent_name, 100) || agentId,
+    eventType: type, status, title, summary, details, related,
+    occurredAt, receivedAt: now()
+  };
+  await db.put('agent_events', id, record);
+  return json(201, { accepted: true, duplicate: false, id });
+}
+
 // ---------- Routeur ----------
 export default async (req) => {
   try {
@@ -373,10 +419,19 @@ async function route(req) {
     return e ? ok({ id: e.id, name: e.name }) : notFound('Équipement inconnu.');
   }
 
+  // Webhook NEXUS : authentification HMAC indépendante des comptes utilisateurs.
+  if (r0 === 'agents' && r1 === 'events' && m === 'POST') return receiveAgentEvent(req);
+
   const user = await authenticate(req);
   if (!user) return json(401, { error: 'Connexion requise.' });
   const isAdmin = user.role === 'admin';
   const body = ['POST', 'PUT', 'PATCH'].includes(m) ? await req.json().catch(() => ({})) : {};
+
+  if (r0 === 'agents' && r1 === 'events' && m === 'GET') {
+    if (!['admin', 'chef'].includes(user.role)) return deny();
+    const events = await db.list('agent_events');
+    return ok(events.sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt))).slice(0, 100));
+  }
 
   // ----- Moi -----
   if (r0 === 'me' && !r1 && m === 'GET') return ok(publicUser(user));
